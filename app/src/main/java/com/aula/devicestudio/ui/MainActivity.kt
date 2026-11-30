@@ -85,7 +85,8 @@ import com.aula.devicestudio.ui.components.ScreenPanel
 import com.aula.devicestudio.ui.components.SettingsBackupPanel
 import com.aula.devicestudio.ui.components.Sidebar
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import com.aula.devicestudio.ui.model.PaintTool
+import com.aula.devicestudio.ui.components.KeyboardView
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
