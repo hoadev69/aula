@@ -86,3 +86,11 @@ data class UndoSnapshot(
     val keymapBase: Map<Int, S75ProProfile.KeyAction>,
     val keymapFn: Map<Int, S75ProProfile.KeyAction>
 )
+
+object DefaultProfiles {
+    val INITIAL = listOf(
+        KeyboardProfileState(id = "profile_1", name = "Profile 1", lightMode = 11, lightR = 0, lightG = 229, lightB = 255),
+        KeyboardProfileState(id = "profile_2", name = "Profile 2", lightMode = 1, lightR = 167, lightG = 139, lightB = 250),
+        KeyboardProfileState(id = "profile_3", name = "Profile 3", lightMode = 7, lightR = 74, lightG = 222, lightB = 128)
+    )
+}

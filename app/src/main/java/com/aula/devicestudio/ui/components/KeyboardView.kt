@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,6 +86,7 @@ fun KeyboardView(
     onKeyRightClick: ((code: Int) -> Unit)? = null,
     activeLayer: String = "Base",
     paintTool: PaintTool = PaintTool.SELECT,
+    onSelectPaintTool: ((PaintTool) -> Unit)? = null,
     primaryColor: Triple<Int, Int, Int> = Triple(0, 229, 255),
     modifier: Modifier = Modifier
 ) {
@@ -217,63 +219,51 @@ fun KeyboardView(
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        // 1. Mouse hover tracking
-                        .pointerInput(scale, offsetX, offsetY) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    when (event.type) {
-                                        PointerEventType.Move, PointerEventType.Enter -> {
-                                            val pos = event.changes.firstOrNull()?.position
-                                            if (pos != null) {
-                                                hoveredKeyCode = pointToKeyCode(pos.x, pos.y)
-                                            }
-                                        }
-                                        PointerEventType.Exit -> {
-                                            hoveredKeyCode = null
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        // 2. Left and Right Click detection
                         .pointerInput(scale, offsetX, offsetY, paintTool) {
                             awaitPointerEventScope {
                                 while (true) {
                                     val event = awaitPointerEvent()
-                                    if (event.type == PointerEventType.Press) {
-                                        val change = event.changes.firstOrNull()
-                                        if (change != null) {
-                                            val pos = change.position
-                                            val code = pointToKeyCode(pos.x, pos.y)
-                                            val isRightClick = event.buttons.isSecondaryPressed
-                                            if (code != null) {
-                                                if (isRightClick) {
-                                                    contextMenuKey = keys.firstOrNull { it.code == code }
-                                                    contextMenuOffset = DpOffset(pos.x.dp, pos.y.dp)
-                                                    onKeyRightClick?.invoke(code)
-                                                } else {
-                                                    if (paintTool == PaintTool.BRUSH && onKeyPaint != null) {
-                                                        onKeyPaint.invoke(code)
+                                    val change = event.changes.firstOrNull()
+                                    if (change != null) {
+                                        val pos = change.position
+                                        val code = pointToKeyCode(pos.x, pos.y)
+
+                                        when (event.type) {
+                                            PointerEventType.Move, PointerEventType.Enter -> {
+                                                hoveredKeyCode = code
+                                            }
+                                            PointerEventType.Exit -> {
+                                                hoveredKeyCode = null
+                                            }
+                                            PointerEventType.Press -> {
+                                                val isRightClick = event.buttons.isSecondaryPressed
+                                                if (code != null) {
+                                                    if (isRightClick) {
+                                                        contextMenuKey = keys.firstOrNull { it.code == code }
+                                                        contextMenuOffset = DpOffset(pos.x.dp, pos.y.dp)
+                                                        onKeyRightClick?.invoke(code)
                                                     } else {
-                                                        val isMulti = event.keyboardModifiers.isCtrlPressed ||
-                                                            event.keyboardModifiers.isShiftPressed
-                                                        onKeyClick(code, isMulti)
+                                                        if (paintTool == PaintTool.BRUSH && onKeyPaint != null) {
+                                                            onKeyPaint.invoke(code)
+                                                        } else {
+                                                            val isMulti = event.keyboardModifiers.isCtrlPressed ||
+                                                                event.keyboardModifiers.isShiftPressed
+                                                            onKeyClick(code, isMulti)
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
-                                    }
-                                }
-                            }
-                        }
-                        // 3. Drag Painting (Brush mode)
-                        .pointerInput(scale, offsetX, offsetY, paintTool) {
-                            if (paintTool == PaintTool.BRUSH && onKeyPaint != null) {
-                                detectDragGestures { change, _ ->
-                                    val code = pointToKeyCode(change.position.x, change.position.y)
-                                    if (code != null) {
-                                        onKeyPaint.invoke(code)
+
+                                        // Drag painting in BRUSH mode
+                                        if (paintTool == PaintTool.BRUSH && onKeyPaint != null) {
+                                            val isDown = event.buttons.isPrimaryPressed || event.changes.any { it.pressed }
+                                            if (isDown && code != null) {
+                                                onKeyPaint.invoke(code)
+                                            }
+                                        }
+                                    } else if (event.type == PointerEventType.Exit) {
+                                        hoveredKeyCode = null
                                     }
                                 }
                             }
@@ -470,7 +460,7 @@ fun KeyboardView(
                     PaintTool.entries.forEach { tool ->
                         FilterChip(
                             selected = paintTool == tool,
-                            onClick = { /* selected tool via parent callback */ },
+                            onClick = { onSelectPaintTool?.invoke(tool) },
                             label = { Text(tool.label, fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = StudioColors.Primary.copy(alpha = 0.2f),
