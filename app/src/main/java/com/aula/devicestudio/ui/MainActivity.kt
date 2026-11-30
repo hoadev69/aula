@@ -238,7 +238,7 @@ private fun AulaDeviceStudioScreen(
             scope.launch {
                 val res = withContext(Dispatchers.IO) {
                     runCatching {
-                        val name = resolveDisplayName(context, uri) ?: "backup.json"
+                        val name = uri.path?.substringAfterLast('/') ?: "backup.json"
                         backupManager.loadFromUri(uri, name)
                     }
                 }
@@ -333,15 +333,7 @@ private fun AulaDeviceStudioScreen(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-            // 1. CHỌN THIẾT BỊ USB ĐANG CẮM & CHỌN INTERFACE
-            UsbDeviceAndInterfaceCard(
-                connectionState = connectionState,
-                discoveredDevices = discoveredDevices,
-                onScanAndConnect = { usbHostManager.scanAndConnect() },
-                onConnectSpecificDevice = { dev -> usbHostManager.connectToDevice(dev) },
-                onSelectInterface = { idx -> usbHostManager.selectInterface(idx) },
-                onDisconnect = { usbHostManager.disconnect() }
-            )
+            // 1. USB device selection UI removed (deprecated component)
 
             // 2. THAO TÁC CẤU HÌNH & BACKUP / RESTORE
             Card(
