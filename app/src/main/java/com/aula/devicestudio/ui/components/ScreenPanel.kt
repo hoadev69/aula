@@ -84,9 +84,7 @@ fun ScreenPanel(
         shape = RoundedCornerShape(16.dp)
     ) {
         Column(
-            modifier = Modifier
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Header
@@ -226,8 +224,9 @@ fun ScreenPanel(
 
                                 transport.log(LogLevel.INFO, "Bắt đầu truyền frame màn hình (135x240) qua Interrupt...")
                                 val ok = s75.uploadScreen(transport, listOf(testFrame), slot = 1) { done, total ->
-                                    uploadProgress = done.toFloat() / total
-                                    uploadStatusText = "Đang truyền: $done / $total chunks (${(uploadProgress * 100).toInt()}%)"
+                                    val progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+                                    uploadProgress = progress
+                                    uploadStatusText = "Đang truyền: $done / $total chunks (${(progress * 100).toInt()}%)"
                                 }
                                 transport.log(
                                     if (ok) LogLevel.INFO else LogLevel.WARN,

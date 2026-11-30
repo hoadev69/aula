@@ -125,9 +125,7 @@ fun KeysMacroPanel(
         shape = RoundedCornerShape(16.dp)
     ) {
         Column(
-            modifier = Modifier
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Header
@@ -192,7 +190,7 @@ fun KeysMacroPanel(
                         color = if (keyDef != null) StudioColors.Primary else StudioColors.TextMuted
                     )
                     Text(
-                        text = if (keyDef != null) "Mã HID: 0x%02X • Đang gán: $actionLabel".format(keyDef.code)
+                        text = if (keyDef != null) "Mã HID: 0x%02X • Đang gán: %s".format(keyDef.code, actionLabel)
                         else "Nhấp chuột vào một phím trên sơ đồ bàn phím bên trái để gán chức năng.",
                         fontSize = 11.sp,
                         color = StudioColors.TextSecondary

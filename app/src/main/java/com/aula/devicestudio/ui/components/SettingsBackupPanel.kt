@@ -1,7 +1,5 @@
 package com.aula.devicestudio.ui.components
 
-import androidx.compose.material3.MaterialTheme
-
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +29,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -76,7 +75,9 @@ fun SettingsBackupPanel(
     onRestoreDefaultsRequested: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    var savedBackups by remember { mutableStateOf(backupManager.listBackupFiles()) }
+    var savedBackups by remember {
+        mutableStateOf(runCatching { backupManager.listBackupFiles() }.getOrElse { emptyList() })
+    }
     var selectedBackupFile by remember { mutableStateOf(savedBackups.firstOrNull()) }
     var backupMenuExpanded by remember { mutableStateOf(false) }
 
@@ -87,9 +88,7 @@ fun SettingsBackupPanel(
         shape = RoundedCornerShape(16.dp)
     ) {
         Column(
-            modifier = Modifier
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Header

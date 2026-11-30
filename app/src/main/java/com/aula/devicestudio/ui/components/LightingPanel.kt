@@ -89,8 +89,16 @@ fun LightingPanel(
     onSetBusy: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    var selectedMode by remember { mutableStateOf(S75ProProfile.LIGHT_MODES.first()) }
-    var selectedBarMode by remember { mutableStateOf(S75ProProfile.BAR_MODES.first()) }
+    var selectedMode by remember {
+        mutableStateOf(
+            S75ProProfile.LIGHT_MODES.firstOrNull() ?: S75ProProfile.LightModeDef(1, "Static", 0x31)
+        )
+    }
+    var selectedBarMode by remember {
+        mutableStateOf(
+            S75ProProfile.BAR_MODES.firstOrNull() ?: S75ProProfile.BarModeDef(0x20, "Flowing")
+        )
+    }
     var brightness by remember { mutableStateOf(5) }
     var speed by remember { mutableStateOf(3) }
     var modeDropdownExpanded by remember { mutableStateOf(false) }
@@ -103,9 +111,7 @@ fun LightingPanel(
         shape = RoundedCornerShape(16.dp)
     ) {
         Column(
-            modifier = Modifier
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Header
@@ -228,7 +234,7 @@ fun LightingPanel(
                         onClick = { barDropdownExpanded = true },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(text = "Viền: ${selectedBarMode.name} (0x%02X)".format(selectedBarMode.mode), fontSize = 13.sp)
+                        Text(text = "Viền: %s (0x%02X)".format(selectedBarMode.name, selectedBarMode.mode), fontSize = 13.sp)
                     }
                     DropdownMenu(
                         expanded = barDropdownExpanded,
@@ -236,7 +242,7 @@ fun LightingPanel(
                     ) {
                         S75ProProfile.BAR_MODES.forEach { b ->
                             DropdownMenuItem(
-                                text = { Text("${b.name} (0x%02X)".format(b.mode)) },
+                                text = { Text("%s (0x%02X)".format(b.name, b.mode)) },
                                 onClick = {
                                     selectedBarMode = b
                                     barDropdownExpanded = false

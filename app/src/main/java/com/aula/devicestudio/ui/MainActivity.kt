@@ -226,7 +226,9 @@ private fun AulaDeviceStudioScreen(
     }
     var presetMenuExpanded by remember { mutableStateOf(false) }
 
-    var savedBackups by remember { mutableStateOf(backupManager.listBackupFiles()) }
+    var savedBackups by remember {
+        mutableStateOf(runCatching { backupManager.listBackupFiles() }.getOrElse { emptyList() })
+    }
     var selectedBackupFile by remember { mutableStateOf(savedBackups.firstOrNull()) }
     var backupMenuExpanded by remember { mutableStateOf(false) }
 
@@ -245,7 +247,7 @@ private fun AulaDeviceStudioScreen(
     var primaryColor by remember { mutableStateOf(Triple(0, 229, 255)) }
     var keymapBase by remember { mutableStateOf<Map<Int, S75ProProfile.KeyAction>>(emptyMap()) }
     var keymapFn by remember { mutableStateOf<Map<Int, S75ProProfile.KeyAction>>(emptyMap()) }
-    val macros by remember { mutableStateOf(DefaultProfiles.INITIAL.first().macros) }
+    val macros by remember { mutableStateOf(DefaultProfiles.INITIAL.firstOrNull()?.macros ?: emptyList()) }
 
     val openBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -353,6 +355,10 @@ private fun AulaDeviceStudioScreen(
                     activeProfileIndex = activeProfileIndex,
                     onSelectProfile = { activeProfileIndex = it },
                     onQuickBackup = {
+                        if (!isConnected) {
+                            Toast.makeText(context, "Chưa kết nối thiết bị USB", Toast.LENGTH_SHORT).show()
+                            return@TopActionBar
+                        }
                         isBusy = true
                         scope.launch {
                             try {
@@ -374,6 +380,10 @@ private fun AulaDeviceStudioScreen(
                     },
                     onRestoreDefaults = { showRestoreDefaultDialog = true },
                     onApplyToDevice = {
+                        if (!isConnected) {
+                            Toast.makeText(context, "Chưa kết nối thiết bị USB", Toast.LENGTH_SHORT).show()
+                            return@TopActionBar
+                        }
                         isBusy = true
                         scope.launch {
                             try {
@@ -567,7 +577,9 @@ private fun AulaDeviceStudioScreen(
                                         )
                                     }
                                     Column(
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .verticalScroll(rememberScrollState())
                                     ) {
                                         LightingPanel(
                                             driver = activeDriver,
@@ -675,7 +687,9 @@ private fun AulaDeviceStudioScreen(
                                         )
                                     }
                                     Column(
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .verticalScroll(rememberScrollState())
                                     ) {
                                         KeysMacroPanel(
                                             driver = activeDriver,

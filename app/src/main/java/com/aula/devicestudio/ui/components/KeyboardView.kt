@@ -3,8 +3,6 @@ package com.aula.devicestudio.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -57,6 +55,7 @@ import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpOffset
@@ -184,7 +183,7 @@ fun KeyboardView(
                         val kDef = keys.firstOrNull { it.code == hCode }
                         if (kDef != null) {
                             Text(
-                                text = "Hover: ${kDef.name} [0x%02X]".format(kDef.code),
+                                text = "Hover: %s [0x%02X]".format(kDef.name, kDef.code),
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = StudioColors.TextSecondary
@@ -195,6 +194,17 @@ fun KeyboardView(
             }
 
             // Interactive Keyboard Canvas
+            val density = LocalDensity.current
+            val textPaint = remember {
+                Paint().asFrameworkPaint().apply {
+                    isAntiAlias = true
+                    typeface = android.graphics.Typeface.create(
+                        android.graphics.Typeface.DEFAULT,
+                        android.graphics.Typeface.BOLD
+                    )
+                }
+            }
+
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -204,11 +214,15 @@ fun KeyboardView(
             ) {
                 val cw = constraints.maxWidth.toFloat()
                 val ch = constraints.maxHeight.toFloat()
-                val scale = min(cw / boardWidth, ch / boardHeight) * 0.96f
+                if (cw <= 1f || ch <= 1f || boardWidth <= 0f || boardHeight <= 0f) {
+                    return@BoxWithConstraints
+                }
+                val scale = max(0.01f, min(cw / boardWidth, ch / boardHeight) * 0.96f)
                 val offsetX = (cw - boardWidth * scale) / 2f
                 val offsetY = (ch - boardHeight * scale) / 2f
 
                 fun pointToKeyCode(px: Float, py: Float): Int? {
+                    if (scale <= 0f || px.isNaN() || py.isNaN()) return null
                     val lx = (px - offsetX) / scale + minX
                     val ly = (py - offsetY) / scale + minY
                     return normKeys.firstOrNull { k ->
@@ -221,6 +235,7 @@ fun KeyboardView(
                         .fillMaxSize()
                         .pointerInput(scale, offsetX, offsetY, paintTool) {
                             awaitPointerEventScope {
+                                var lastPaintedCode: Int? = null
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     val change = event.changes.firstOrNull()
@@ -230,20 +245,29 @@ fun KeyboardView(
 
                                         when (event.type) {
                                             PointerEventType.Move, PointerEventType.Enter -> {
-                                                hoveredKeyCode = code
+                                                if (hoveredKeyCode != code) {
+                                                    hoveredKeyCode = code
+                                                }
                                             }
                                             PointerEventType.Exit -> {
                                                 hoveredKeyCode = null
+                                                lastPaintedCode = null
+                                            }
+                                            PointerEventType.Release -> {
+                                                lastPaintedCode = null
                                             }
                                             PointerEventType.Press -> {
                                                 val isRightClick = event.buttons.isSecondaryPressed
                                                 if (code != null) {
                                                     if (isRightClick) {
                                                         contextMenuKey = keys.firstOrNull { it.code == code }
-                                                        contextMenuOffset = DpOffset(pos.x.dp, pos.y.dp)
+                                                        contextMenuOffset = with(density) {
+                                                            DpOffset(pos.x.toDp(), pos.y.toDp())
+                                                        }
                                                         onKeyRightClick?.invoke(code)
                                                     } else {
-                                                        if (paintTool == PaintTool.BRUSH && onKeyPaint != null) {
+                                                        if (paintTool != PaintTool.SELECT && onKeyPaint != null) {
+                                                            lastPaintedCode = code
                                                             onKeyPaint.invoke(code)
                                                         } else {
                                                             val isMulti = event.keyboardModifiers.isCtrlPressed ||
@@ -255,15 +279,17 @@ fun KeyboardView(
                                             }
                                         }
 
-                                        // Drag painting in BRUSH mode
-                                        if (paintTool == PaintTool.BRUSH && onKeyPaint != null) {
+                                        // Drag painting in BRUSH / ERASER mode
+                                        if ((paintTool == PaintTool.BRUSH || paintTool == PaintTool.ERASER) && onKeyPaint != null) {
                                             val isDown = event.buttons.isPrimaryPressed || event.changes.any { it.pressed }
-                                            if (isDown && code != null) {
+                                            if (isDown && code != null && code != lastPaintedCode) {
+                                                lastPaintedCode = code
                                                 onKeyPaint.invoke(code)
                                             }
                                         }
                                     } else if (event.type == PointerEventType.Exit) {
                                         hoveredKeyCode = null
+                                        lastPaintedCode = null
                                     }
                                 }
                             }
@@ -320,14 +346,6 @@ fun KeyboardView(
                     )
 
                     // Draw 80 Keys
-                    val textPaint = Paint().asFrameworkPaint().apply {
-                        isAntiAlias = true
-                        typeface = android.graphics.Typeface.create(
-                            android.graphics.Typeface.DEFAULT,
-                            android.graphics.Typeface.BOLD
-                        )
-                    }
-
                     normKeys.forEach { k ->
                         val kx = (k.nx - minX) * scale + offsetX
                         val ky = (k.ny - minY) * scale + offsetY
@@ -340,7 +358,12 @@ fun KeyboardView(
 
                         // Key LED underglow
                         if (rgb != null) {
-                            val glowColor = Color(rgb.first, rgb.second, rgb.third, 140)
+                            val glowColor = Color(
+                                rgb.first.coerceIn(0, 255),
+                                rgb.second.coerceIn(0, 255),
+                                rgb.third.coerceIn(0, 255),
+                                140
+                            )
                             drawRoundRect(
                                 color = glowColor,
                                 topLeft = Offset(kx - 2.5f * scale, ky - 2.5f * scale),
@@ -375,7 +398,12 @@ fun KeyboardView(
                         val borderColor = when {
                             isSelected -> StudioColors.Primary
                             isHovered -> Color(0xFF67E8F9)
-                            rgb != null -> Color(rgb.first, rgb.second, rgb.third, 200)
+                            rgb != null -> Color(
+                                rgb.first.coerceIn(0, 255),
+                                rgb.second.coerceIn(0, 255),
+                                rgb.third.coerceIn(0, 255),
+                                200
+                            )
                             else -> StudioColors.KeycapBorder
                         }
                         val strokeW = if (isSelected || isHovered) 2f * scale else 1f * scale
