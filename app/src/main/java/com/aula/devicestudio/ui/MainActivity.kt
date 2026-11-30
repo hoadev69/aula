@@ -78,6 +78,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import com.aula.devicestudio.ui.model.StudioTab
+import com.aula.devicestudio.ui.components.LightingPanel
+import com.aula.devicestudio.ui.components.KeysMacroPanel
+import com.aula.devicestudio.ui.components.ScreenPanel
+import com.aula.devicestudio.ui.components.SettingsBackupPanel
+import com.aula.devicestudio.ui.components.Sidebar
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -221,6 +227,8 @@ private fun AulaDeviceStudioScreen(
     var showRestoreDefaultDialog by remember { mutableStateOf(false) }
     var fullFactoryReset by remember { mutableStateOf(false) }
     var isBusy by remember { mutableStateOf(false) }
+    var currentTab by remember { mutableStateOf(StudioTab.OVERVIEW) }
+    var sidebarCollapsed by remember { mutableStateOf(false) }
 
     val openBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -298,14 +306,32 @@ private fun AulaDeviceStudioScreen(
             )
         }
     ) { innerPadding ->
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(12.dp)
         ) {
+            // Sidebar navigation
+            Sidebar(
+                currentTab = currentTab,
+                onTabSelected = { currentTab = it },
+                collapsed = sidebarCollapsed,
+                onToggleCollapse = { sidebarCollapsed = !sidebarCollapsed },
+                activeDriver = activeDriver,
+                connectionState = connectionState,
+                discoveredDevices = discoveredDevices,
+                onScanAndConnect = { usbHostManager.scanAndConnect() },
+                onDisconnect = { usbHostManager.disconnect() }
+            )
+            // Main content area
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             // 1. CHỌN THIẾT BỊ USB ĐANG CẮM & CHỌN INTERFACE
             UsbDeviceAndInterfaceCard(
                 connectionState = connectionState,
@@ -680,6 +706,28 @@ private fun AulaDeviceStudioScreen(
                 },
                 onClearLog = { usbHostManager.clearLogs() }
             )
+            // Dynamic panels based on selected tab
+            when (currentTab) {
+                StudioTab.OVERVIEW -> {
+                    KeyboardView(
+                        perKeyColors = emptyMap(),
+                        selectedKeys = emptySet(),
+                        onKeyClick = { _, _ -> },
+                        onKeyPaint = null,
+                        onKeyRightClick = null,
+                        activeLayer = "Base",
+                        paintTool = PaintTool.SELECT,
+                        primaryColor = Triple(0, 229, 255)
+                    )
+                }
+                StudioTab.LIGHTING -> LightingPanel(driver = activeDriver, scope = scope)
+                StudioTab.KEYS_MACRO -> KeysMacroPanel(driver = activeDriver, scope = scope)
+                StudioTab.SCREEN -> ScreenPanel(driver = activeDriver, scope = scope)
+                StudioTab.SETTINGS_BACKUP -> SettingsBackupPanel(backupManager = backupManager, usbHostManager = usbHostManager, scope = scope)
+                StudioTab.HEX_CONSOLE -> {
+                    // Already displayed above
+                }
+            }
         }
     }
 

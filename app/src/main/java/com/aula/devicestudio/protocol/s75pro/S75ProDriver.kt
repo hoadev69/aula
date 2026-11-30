@@ -473,4 +473,133 @@ class S75ProDriver : DeviceDriver {
             Thread.sleep(2)
         }
     }
+
+    fun applyLighting(
+        transport: UsbHostManager,
+        linkRole: LinkRole,
+        mode: Int,
+        r: Int = 255,
+        g: Int = 255,
+        b: Int = 255,
+        colorful: Boolean = false,
+        brightness: Int = 5,
+        speed: Int = 3,
+        direction: Int = 0
+    ) {
+        val payload = S75ProProfile.lightPayload(mode, r, g, b, colorful, brightness, speed, direction)
+        if (linkRole == LinkRole.DONGLE) {
+            sendDongleMany(transport, listOf(S75ProProfile.dongleShort(S75ProProfile.DongleCmd.LIGHT, payload)))
+        } else {
+            usbWrite(transport, S75ProProfile.Op.LIGHT, payload)
+        }
+    }
+
+    fun applyBarLight(
+        transport: UsbHostManager,
+        linkRole: LinkRole,
+        mode: Int
+    ) {
+        if (linkRole == LinkRole.DONGLE) {
+            val d = ByteArray(28).apply {
+                this[0] = (mode and 0xFF).toByte()
+                this[14] = 0xAA.toByte()
+                this[15] = 0x55.toByte()
+            }
+            transport.transferInterrupt(
+                S75ProProfile.dongleFrame(S75ProProfile.DongleCmd.LIGHT, 0x01, 0, d),
+                timeoutMs = 400
+            )
+        } else {
+            usbWrite(transport, S75ProProfile.Op.LIGHT, S75ProProfile.barPayload(mode))
+        }
+    }
+
+    fun applyPerKeyColors(
+        transport: UsbHostManager,
+        linkRole: LinkRole,
+        colors: Map<Int, Triple<Int, Int, Int>>,
+        brightness: Int = 5
+    ) {
+        val header = S75ProProfile.lightPayload(
+            mode = S75ProProfile.USER_LIGHT_MODE,
+            colorful = false,
+            brightness = brightness,
+            speed = 0
+        )
+        val block = S75ProProfile.userLightBlock(colors)
+        if (linkRole == LinkRole.DONGLE) {
+            sendDongleMany(transport, listOf(S75ProProfile.dongleShort(S75ProProfile.DongleCmd.LIGHT, header)))
+            sendDongleMany(transport, S75ProProfile.dongleBlock(S75ProProfile.DongleCmd.USER_LIGHT, block))
+        } else {
+            usbWrite(transport, S75ProProfile.Op.LIGHT, header)
+            usbBlock(transport, S75ProProfile.Op.USER_LIGHT, block)
+        }
+    }
+
+    fun applyKeymap(
+        transport: UsbHostManager,
+        linkRole: LinkRole,
+        isFnLayer: Boolean,
+        actions: Map<Int, S75ProProfile.KeyAction>
+    ) {
+        val block = S75ProProfile.keymapBlock(actions)
+        if (linkRole == LinkRole.DONGLE) {
+            val cmd = if (isFnLayer) S75ProProfile.DongleCmd.KEYMAP_FN else S75ProProfile.DongleCmd.KEYMAP
+            sendDongleMany(transport, S75ProProfile.dongleBlock(cmd, block))
+        } else {
+            val op = if (isFnLayer) S75ProProfile.Op.KEYMAP_FN else S75ProProfile.Op.KEYMAP
+            usbBlock(transport, op, block)
+        }
+    }
+
+    fun applySettings(
+        transport: UsbHostManager,
+        linkRole: LinkRole,
+        settings: Map<String, Int>
+    ) {
+        val payload = S75ProProfile.settingsPayload(settings)
+        if (linkRole == LinkRole.DONGLE) {
+            sendDongleMany(transport, listOf(S75ProProfile.dongleShort(S75ProProfile.DongleCmd.SETTINGS, payload)))
+        } else {
+            usbWriteSettings(transport, payload)
+        }
+    }
+
+    fun syncTime(
+        transport: UsbHostManager,
+        linkRole: LinkRole,
+        slot: Int = 1
+    ) {
+        val payload = S75ProProfile.timePayload(slot = slot)
+        if (linkRole == LinkRole.DONGLE) {
+            sendDongleMany(transport, listOf(S75ProProfile.dongleShort(S75ProProfile.DongleCmd.TIME, payload)))
+        } else {
+            usbCmd(transport, S75ProProfile.Op.BEGIN)
+            usbCmd(transport, S75ProProfile.Op.TIME, b2 = 0, count = 1)
+            usbFeature(transport, payload, readback = true)
+            usbCmd(transport, S75ProProfile.Op.END)
+        }
+    }
+
+    fun uploadScreen(
+        transport: UsbHostManager,
+        frames: List<S75ProProfile.ScreenFrame>,
+        slot: Int = 1,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null
+    ): Boolean {
+        if (frames.isEmpty()) return false
+        val (data, chunks) = S75ProProfile.buildScreenImage(frames)
+        usbCmd(transport, S75ProProfile.Op.BEGIN)
+        usbCmd(transport, S75ProProfile.Op.SCREEN, b2 = slot, count = chunks)
+        val chunkSize = S75ProProfile.Screen.CHUNK_SIZE
+        for (i in 0 until chunks) {
+            val start = i * chunkSize
+            val chunk = data.copyOfRange(start, start + chunkSize)
+            transport.transferInterrupt(chunk, timeoutMs = 800, readResponse = false)
+            onProgress?.invoke(i + 1, chunks)
+            Thread.sleep(10)
+        }
+        usbCmd(transport, S75ProProfile.Op.END)
+        return true
+    }
 }
