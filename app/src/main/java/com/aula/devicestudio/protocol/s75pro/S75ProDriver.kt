@@ -1,0 +1,476 @@
+package com.aula.devicestudio.protocol.s75pro
+
+import com.aula.devicestudio.protocol.DeviceDriver
+import com.aula.devicestudio.protocol.DeviceInfoResult
+import com.aula.devicestudio.protocol.DeviceProfile
+import com.aula.devicestudio.protocol.DriverPresetAction
+import com.aula.devicestudio.protocol.LinkRole
+import com.aula.devicestudio.protocol.OnboardConfigSnapshot
+import com.aula.devicestudio.protocol.PacketParseResult
+import com.aula.devicestudio.protocol.TransferMode
+import com.aula.devicestudio.usb.LogLevel
+import com.aula.devicestudio.usb.UsbConnectionState
+import com.aula.devicestudio.usb.UsbHostManager
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Driver đầy đủ cho bàn phím cơ AULA S75 Pro (giao thức `aula04`).
+ *
+ * Chuyển thể từ `ref-aulatoolkit/src/main/hid/drivers/aula04Driver.ts`:
+ * - USB wired (0C45:800A): 64-byte HID Feature Report (reportId = 0), chuỗi lệnh
+ *   BEGIN (0x18) -> OP -> DATA -> END (0x02) -> APPLY (0xF0), retry nếu gặp ACK byte[3] == 0xFF.
+ * - 2.4G Dongle (0C45:FEFE / 05AC:024F): 32-byte Interrupt/Output frames + checksum.
+ */
+class S75ProDriver : DeviceDriver {
+
+    override val profile: DeviceProfile = S75ProProfile.PROFILE
+
+    private val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+
+    override fun readDeviceInfo(transport: UsbHostManager, linkRole: LinkRole): DeviceInfoResult {
+        if (linkRole == LinkRole.DONGLE) {
+            val req = S75ProProfile.dongleFrame(S75ProProfile.DongleCmd.BATTERY, 0x01, 0)
+            val rx = transport.transferInterrupt(req, timeoutMs = 600, readResponse = true)
+            val pct = if (rx != null && rx.size >= 4 && (rx[0].toInt() and 0xFF) == S75ProProfile.DongleCmd.BATTERY) {
+                (rx[3].toInt() and 0xFF).takeIf { it > 0 }?.coerceAtMost(100)
+            } else {
+                null
+            }
+            return DeviceInfoResult(
+                modelId = profile.id,
+                linkRole = linkRole,
+                batteryPercent = pct,
+                charging = false,
+                notes = listOf(
+                    if (pct != null) "Đã đọc pin qua 2.4G Dongle: $pct%"
+                    else "Dongle không phản hồi pin (bàn phím có thể đang ngủ hoặc ở chế độ USB/BT)."
+                ),
+                rawPackets = listOfNotNull(rx)
+            )
+        }
+
+        // USB Wired: kiểm tra đọc Live LED state (OP 0xF5) để xác thực giao tiếp Feature Report 64-byte
+        val block = readLivePerKeyBlockUsb(transport)
+        val notes = mutableListOf<String>()
+        if (block != null) {
+            val decoded = S75ProProfile.decodeUserLightBlock(block)
+            val litCount = decoded.values.count { (r, g, b) -> maxOf(r, g, b) >= 12 }
+            notes.add("USB Feature Report 64-byte hoạt động (OP 0xF5 đọc được ${decoded.size} slot LED, $litCount phím đang sáng).")
+        } else {
+            notes.add("Không đọc được OP 0xF5 (kiểm tra đúng USB Interface hoặc thử chế độ USB có dây).")
+        }
+        notes.add("Lưu ý phần cứng: giao thức aula04 cho phép đọc trạng thái LED thực tế (0xF5) & pin 2.4G (0x20); chưa có lệnh đọc ngược flash Keymap/Macro từ MCU.")
+
+        return DeviceInfoResult(
+            modelId = profile.id,
+            linkRole = linkRole,
+            batteryPercent = null,
+            charging = true,
+            notes = notes,
+            rawPackets = listOfNotNull(block)
+        )
+    }
+
+    override fun dumpOnboardConfig(transport: UsbHostManager, linkRole: LinkRole): OnboardConfigSnapshot {
+        val connected = transport.connectionState.value as? UsbConnectionState.Connected
+        val vidHex = connected?.device?.vidHex ?: "0x0C45"
+        val pidHex = connected?.device?.pidHex ?: "0x800A"
+
+        val rawBlocks = linkedMapOf<String, ByteArray>()
+        val parsedJson = linkedMapOf<String, Any?>()
+        val notes = mutableListOf<String>()
+
+        if (linkRole == LinkRole.USB) {
+            val perKeyBlock = readLivePerKeyBlockUsb(transport)
+            if (perKeyBlock != null) {
+                rawBlocks["perKeyLedBlock_576B"] = perKeyBlock
+                val colors = S75ProProfile.decodeUserLightBlock(perKeyBlock)
+                val colorMap = linkedMapOf<String, List<Int>>()
+                S75ProProfile.LAYOUT.forEach { key ->
+                    val rgb = colors[key.code]
+                    if (rgb != null) {
+                        colorMap["0x%02X (%s)".format(key.code, key.name)] = listOf(rgb.first, rgb.second, rgb.third)
+                    }
+                }
+                parsedJson["perKeyColors"] = colorMap
+                notes.add("Đã dump 576-byte (9 x 64B) trạng thái LED từng phím qua OP 0xF5.")
+            } else {
+                notes.add("Đọc OP 0xF5 thất bại hoặc không phản hồi; lưu snapshot cấu hình mặc định S75 Pro.")
+            }
+        } else {
+            val info = readDeviceInfo(transport, linkRole)
+            parsedJson["batteryPercent"] = info.batteryPercent
+            info.rawPackets.firstOrNull()?.let { rawBlocks["dongleBattery_32B"] = it }
+            notes.add("Chế độ 2.4G Dongle chỉ hỗ trợ đọc pin (0x20) và ghi cấu hình 32-byte.")
+        }
+
+        // Ghi nhận cấu hình chuẩn S75 Pro vào JSON để làm template chỉnh sửa/khôi phục
+        parsedJson["defaultSettings"] = S75ProProfile.DEFAULT_SETTINGS
+        parsedJson["lightModesCount"] = S75ProProfile.LIGHT_MODES.size
+        parsedJson["layoutKeysCount"] = S75ProProfile.LAYOUT.size
+
+        return OnboardConfigSnapshot(
+            modelId = profile.id,
+            protocolName = profile.protocolName,
+            timestampIso = isoFormat.format(Date()),
+            vendorIdHex = vidHex,
+            productIdHex = pidHex,
+            linkRole = linkRole,
+            rawBlocks = rawBlocks,
+            parsedJson = parsedJson,
+            notes = notes
+        )
+    }
+
+    override fun writeConfig(
+        transport: UsbHostManager,
+        linkRole: LinkRole,
+        snapshot: OnboardConfigSnapshot
+    ): Boolean {
+        val perKeyBlock = snapshot.rawBlocks["perKeyLedBlock_576B"]
+        val keymapBlock = snapshot.rawBlocks["keymapBlock_576B"]
+        val fnKeymapBlock = snapshot.rawBlocks["fnKeymapBlock_576B"]
+        val lightPayload = snapshot.rawBlocks["lightPayload_64B"]
+        val settingsPayload = snapshot.rawBlocks["settingsPayload_64B"]
+
+        if (linkRole == LinkRole.DONGLE) {
+            if (lightPayload != null) {
+                sendDongleMany(transport, listOf(S75ProProfile.dongleShort(S75ProProfile.DongleCmd.LIGHT, lightPayload)))
+            }
+            if (settingsPayload != null) {
+                sendDongleMany(transport, listOf(S75ProProfile.dongleShort(S75ProProfile.DongleCmd.SETTINGS, settingsPayload)))
+            }
+            if (keymapBlock != null) {
+                sendDongleMany(transport, S75ProProfile.dongleBlock(S75ProProfile.DongleCmd.KEYMAP, keymapBlock))
+            }
+            if (fnKeymapBlock != null) {
+                sendDongleMany(transport, S75ProProfile.dongleBlock(S75ProProfile.DongleCmd.KEYMAP_FN, fnKeymapBlock))
+            }
+            if (perKeyBlock != null) {
+                val userLightHeader = S75ProProfile.lightPayload(mode = S75ProProfile.USER_LIGHT_MODE, brightness = 5, speed = 0)
+                sendDongleMany(transport, listOf(S75ProProfile.dongleShort(S75ProProfile.DongleCmd.LIGHT, userLightHeader)))
+                sendDongleMany(transport, S75ProProfile.dongleBlock(S75ProProfile.DongleCmd.USER_LIGHT, perKeyBlock))
+            }
+            return true
+        }
+
+        // USB Wired
+        var wroteAny = false
+        if (settingsPayload != null) {
+            usbWriteSettings(transport, settingsPayload)
+            wroteAny = true
+        }
+        if (keymapBlock != null) {
+            usbBlock(transport, S75ProProfile.Op.KEYMAP, keymapBlock)
+            wroteAny = true
+        }
+        if (fnKeymapBlock != null) {
+            usbBlock(transport, S75ProProfile.Op.KEYMAP_FN, fnKeymapBlock)
+            wroteAny = true
+        }
+        if (lightPayload != null) {
+            usbWrite(transport, S75ProProfile.Op.LIGHT, lightPayload)
+            wroteAny = true
+        }
+        if (perKeyBlock != null && perKeyBlock.size >= S75ProProfile.BLOCK_BYTES) {
+            val padded = perKeyBlock.copyOf(S75ProProfile.BLOCK_BYTES)
+            // Đảm bảo terminator AA 55 ở 2 byte cuối
+            padded[S75ProProfile.BLOCK_BYTES - 2] = 0xAA.toByte()
+            padded[S75ProProfile.BLOCK_BYTES - 1] = 0x55.toByte()
+            val userLightHeader = S75ProProfile.lightPayload(
+                mode = S75ProProfile.USER_LIGHT_MODE,
+                colorful = false,
+                brightness = 5,
+                speed = 0
+            )
+            usbWrite(transport, S75ProProfile.Op.LIGHT, userLightHeader)
+            usbBlock(transport, S75ProProfile.Op.USER_LIGHT, padded)
+            wroteAny = true
+        }
+
+        if (!wroteAny) {
+            transport.log(LogLevel.WARN, "Snapshot không chứa block dữ liệu nào để ghi xuống S75 Pro.")
+        }
+        return wroteAny
+    }
+
+    override fun restoreDefaults(
+        transport: UsbHostManager,
+        linkRole: LinkRole,
+        fullFactory: Boolean
+    ): Boolean {
+        val emptyKeymap = S75ProProfile.keymapBlock(emptyMap())
+        val defaultSettings = S75ProProfile.settingsPayload(S75ProProfile.DEFAULT_SETTINGS)
+        val defaultLight = S75ProProfile.lightPayload(
+            mode = 11, // Rolling
+            r = 255, g = 255, b = 255,
+            colorful = true,
+            brightness = 5,
+            speed = 3,
+            direction = 0
+        )
+
+        if (linkRole == LinkRole.DONGLE) {
+            sendDongleMany(transport, S75ProProfile.dongleBlock(S75ProProfile.DongleCmd.KEYMAP, emptyKeymap))
+            sendDongleMany(transport, S75ProProfile.dongleBlock(S75ProProfile.DongleCmd.KEYMAP_FN, emptyKeymap))
+            sendDongleMany(transport, listOf(S75ProProfile.dongleShort(S75ProProfile.DongleCmd.SETTINGS, defaultSettings)))
+            if (fullFactory) {
+                val emptyUserLight = S75ProProfile.userLightBlock(emptyMap())
+                sendDongleMany(transport, S75ProProfile.dongleBlock(S75ProProfile.DongleCmd.USER_LIGHT, emptyUserLight))
+            }
+            sendDongleMany(transport, listOf(S75ProProfile.dongleShort(S75ProProfile.DongleCmd.LIGHT, defaultLight)))
+            return true
+        }
+
+        // USB Wired: theo thứ tự resetKeyboard() / factoryReset() trong aula04Driver.ts
+        val (macroData, macroPackets) = S75ProProfile.emptyMacroBlock()
+        usbCmd(transport, S75ProProfile.Op.MACRO_BEGIN)
+        usbCmd(transport, S75ProProfile.Op.MACRO, count = macroPackets)
+        Thread.sleep(30)
+        usbSendBlockChunks(transport, macroData)
+        Thread.sleep(30)
+        usbCmd(transport, S75ProProfile.Op.END)
+
+        usbBlock(transport, S75ProProfile.Op.KEYMAP, emptyKeymap)
+        usbBlock(transport, S75ProProfile.Op.KEYMAP_FN, emptyKeymap)
+        usbWriteSettings(transport, defaultSettings)
+
+        if (fullFactory) {
+            val emptyUserLight = S75ProProfile.userLightBlock(emptyMap())
+            val userLightHeader = S75ProProfile.lightPayload(mode = S75ProProfile.USER_LIGHT_MODE, brightness = 5, speed = 0)
+            usbWrite(transport, S75ProProfile.Op.LIGHT, userLightHeader)
+            usbBlock(transport, S75ProProfile.Op.USER_LIGHT, emptyUserLight)
+            usbWrite(transport, S75ProProfile.Op.LIGHT, S75ProProfile.barPayload(0x20)) // Side bar Flowing
+        }
+
+        usbWrite(transport, S75ProProfile.Op.LIGHT, defaultLight)
+        return true
+    }
+
+    override fun parsePacket(packet: ByteArray, isRx: Boolean): PacketParseResult {
+        if (packet.size == S75ProProfile.DONGLE_PACKET_SIZE) {
+            val cmd = packet[0].toInt() and 0xFF
+            val len = packet[1].toInt() and 0xFF
+            val seq = packet[2].toInt() and 0xFF
+            val checksum = packet[31].toInt() and 0xFF
+            val calc = (0 until 31).sumOf { packet[it].toInt() and 0xFF } and 0xFF
+            return PacketParseResult(
+                summary = "2.4G Dongle ${if (isRx) "RX" else "TX"} cmd=${S75ProProfile.DongleCmd.nameOf(cmd)}",
+                fields = linkedMapOf(
+                    "cmd" to "0x%02X (%s)".format(cmd, S75ProProfile.DongleCmd.nameOf(cmd)),
+                    "len" to "0x%02X ($len)".format(len),
+                    "seq" to "$seq",
+                    "checksum" to "0x%02X (expected 0x%02X, ${if (checksum == calc) "OK" else "MISMATCH"})".format(checksum, calc)
+                )
+            )
+        }
+
+        if (packet.size >= 10 && (packet[0].toInt() and 0xFF) == 0x04) {
+            val op = packet[1].toInt() and 0xFF
+            val b2 = packet[2].toInt() and 0xFF
+            val status = packet[3].toInt() and 0xFF
+            val count = (packet[8].toInt() and 0xFF) or ((packet[9].toInt() and 0xFF) shl 8)
+            val fields = linkedMapOf(
+                "header" to "0x04",
+                "op" to "0x%02X (%s)".format(op, S75ProProfile.Op.nameOf(op)),
+                "b2" to "0x%02X".format(b2),
+                "count" to "$count"
+            )
+            if (isRx) {
+                fields["ackByte3"] = when (status) {
+                    0x01 -> "0x01 (OK)"
+                    0xFF -> "0xFF (BUSY / RETRY)"
+                    else -> "0x%02X".format(status)
+                }
+            }
+            return PacketParseResult(
+                summary = "USB aula04 ${if (isRx) "RX" else "TX"} op=${S75ProProfile.Op.nameOf(op)}",
+                fields = fields
+            )
+        }
+
+        val hasAa55 = packet.size >= 64 &&
+            (packet[packet.size - 2].toInt() and 0xFF) == 0xAA &&
+            (packet[packet.size - 1].toInt() and 0xFF) == 0x55
+        return PacketParseResult(
+            summary = if (hasAa55) "Data Payload (${packet.size}B, có terminator AA 55)" else "Raw Packet (${packet.size}B)",
+            fields = mapOf(
+                "size" to "${packet.size} bytes",
+                "aa55Tag" to hasAa55.toString()
+            )
+        )
+    }
+
+    override fun getPresetActions(): List<DriverPresetAction> {
+        return listOf(
+            DriverPresetAction(
+                id = "s75_read_live_led",
+                title = "Đọc LED Per-Key (04 F5, count=9)",
+                description = "Lệnh 04 F5 hỏi trạng thái màu LED hiện tại của 80 phím (Feature Report)",
+                transferMode = TransferMode.FEATURE_REPORT,
+                reportId = 0,
+                sampleHex = UsbHostManager.toHexString(
+                    S75ProProfile.command(S75ProProfile.Op.USER_LIGHT_READ, 0, S75ProProfile.BLOCK_PACKETS)
+                )
+            ),
+            DriverPresetAction(
+                id = "s75_cmd_begin",
+                title = "Lệnh BEGIN (04 18)",
+                description = "Bắt đầu phiên ghi cấu hình aula04",
+                transferMode = TransferMode.FEATURE_REPORT,
+                reportId = 0,
+                sampleHex = UsbHostManager.toHexString(S75ProProfile.command(S75ProProfile.Op.BEGIN))
+            ),
+            DriverPresetAction(
+                id = "s75_light_cyan",
+                title = "Payload LED Static Cyan (AA 55)",
+                description = "Payload 64-byte chế độ Static (mode=1) màu #00E5FF, độ sáng 5",
+                transferMode = TransferMode.FEATURE_REPORT,
+                reportId = 0,
+                sampleHex = UsbHostManager.toHexString(
+                    S75ProProfile.lightPayload(mode = 1, r = 0x00, g = 0xE5, b = 0xFF, colorful = false, brightness = 5, speed = 3)
+                )
+            ),
+            DriverPresetAction(
+                id = "s75_light_rolling",
+                title = "Payload LED Rolling Rainbow (AA 55)",
+                description = "Payload 64-byte chế độ Rolling mặc định (mode=11, colorful=1)",
+                transferMode = TransferMode.FEATURE_REPORT,
+                reportId = 0,
+                sampleHex = UsbHostManager.toHexString(
+                    S75ProProfile.lightPayload(mode = 11, colorful = true, brightness = 5, speed = 3)
+                )
+            ),
+            DriverPresetAction(
+                id = "s75_time_sync",
+                title = "Payload Đồng bộ đồng hồ TFT (AA 55)",
+                description = "Payload 64-byte đồng bộ ngày giờ hiện tại cho màn hình TFT 1.14\"",
+                transferMode = TransferMode.FEATURE_REPORT,
+                reportId = 0,
+                sampleHex = UsbHostManager.toHexString(S75ProProfile.timePayload())
+            ),
+            DriverPresetAction(
+                id = "s75_dongle_battery",
+                title = "Đọc Pin 2.4G Dongle (32B cmd 0x20)",
+                description = "Gói 32-byte gửi tới dongle MI_03 để đọc % pin S75 Pro",
+                transferMode = TransferMode.INTERRUPT_OUT_IN,
+                reportId = 0,
+                sampleHex = UsbHostManager.toHexString(
+                    S75ProProfile.dongleFrame(S75ProProfile.DongleCmd.BATTERY, 0x01, 0)
+                )
+            )
+        )
+    }
+
+    // ---- Low-level aula04 sequencing (mirrors aula04Driver.ts) ----
+
+    private fun readLivePerKeyBlockUsb(transport: UsbHostManager): ByteArray? {
+        val n = S75ProProfile.BLOCK_PACKETS
+        val req = S75ProProfile.command(S75ProProfile.Op.USER_LIGHT_READ, 0, n)
+        if (transport.sendFeatureReport(0, req, quiet = false) < 0) return null
+        Thread.sleep(5)
+        val ack = transport.receiveFeatureReport(0, S75ProProfile.USB_PACKET_SIZE, quiet = false)
+        var ok = ack != null && ack.size >= 4 &&
+            (ack[1].toInt() and 0xFF) == S75ProProfile.Op.USER_LIGHT_READ &&
+            (ack[3].toInt() and 0xFF) == 0x01
+
+        val buf = ByteArray(S75ProProfile.BLOCK_BYTES)
+        if (ok) {
+            for (i in 0 until n) {
+                Thread.sleep(1)
+                val chunk = transport.receiveFeatureReport(0, S75ProProfile.USB_PACKET_SIZE, quiet = true)
+                if (chunk == null || chunk.size < S75ProProfile.USB_PACKET_SIZE) {
+                    ok = false
+                    break
+                }
+                System.arraycopy(chunk, 0, buf, i * S75ProProfile.USB_PACKET_SIZE, S75ProProfile.USB_PACKET_SIZE)
+            }
+            if (ok) {
+                transport.log(
+                    LogLevel.RX,
+                    "[USER_LIGHT_READ 576B] Đọc thành công 9/9 block (byte đầu: ${UsbHostManager.toHexString(buf.copyOf(16))})"
+                )
+            }
+        }
+        transport.sendFeatureReport(0, S75ProProfile.command(S75ProProfile.Op.END), quiet = true)
+        Thread.sleep(5)
+        transport.receiveFeatureReport(0, S75ProProfile.USB_PACKET_SIZE, quiet = true)
+        return if (ok) buf else null
+    }
+
+    private fun usbFeature(transport: UsbHostManager, bytes: ByteArray, readback: Boolean): ByteArray? {
+        Thread.sleep(S75ProProfile.CMD_DELAY_MS)
+        transport.sendFeatureReport(0, bytes)
+        if (!readback) return null
+        Thread.sleep(S75ProProfile.CMD_DELAY_MS)
+        var res = transport.receiveFeatureReport(0, S75ProProfile.USB_PACKET_SIZE)
+        if (res != null && res.size >= 4 && res[1] == bytes[1] && (res[3].toInt() and 0xFF) == 0xFF) {
+            transport.log(LogLevel.WARN, "S75 Pro báo bận (0xFF), đang thử lại...")
+            Thread.sleep(S75ProProfile.CMD_DELAY_MS)
+            transport.sendFeatureReport(0, bytes)
+            Thread.sleep(S75ProProfile.CMD_DELAY_MS)
+            res = transport.receiveFeatureReport(0, S75ProProfile.USB_PACKET_SIZE)
+        }
+        return res
+    }
+
+    private fun usbCmd(
+        transport: UsbHostManager,
+        op: Int,
+        b2: Int = 0,
+        count: Int = 0,
+        readback: Boolean = true
+    ): ByteArray? = usbFeature(transport, S75ProProfile.command(op, b2, count), readback)
+
+    private fun usbSendBlockChunks(transport: UsbHostManager, data: ByteArray) {
+        Thread.sleep(S75ProProfile.CMD_DELAY_MS)
+        var offset = 0
+        while (offset < data.size) {
+            val end = (offset + S75ProProfile.USB_PACKET_SIZE).coerceAtMost(data.size)
+            val chunk = data.copyOfRange(offset, end).copyOf(S75ProProfile.USB_PACKET_SIZE)
+            var sent = -1
+            for (tries in 0..10) {
+                sent = transport.sendFeatureReport(0, chunk)
+                if (sent >= 0) break
+                Thread.sleep(S75ProProfile.CMD_DELAY_MS)
+            }
+            if (sent < 0) {
+                transport.log(LogLevel.ERROR, "Gửi chunk ở offset $offset thất bại sau 10 lần thử.")
+            }
+            Thread.sleep(S75ProProfile.CMD_DELAY_MS)
+            offset = end
+        }
+    }
+
+    private fun usbWrite(transport: UsbHostManager, op: Int, payload: ByteArray, b2: Int = 0, apply: Boolean = true) {
+        usbCmd(transport, S75ProProfile.Op.BEGIN)
+        usbCmd(transport, op, b2, 1)
+        usbFeature(transport, payload, readback = false)
+        usbCmd(transport, S75ProProfile.Op.END)
+        if (apply) usbCmd(transport, S75ProProfile.Op.APPLY, readback = false)
+    }
+
+    private fun usbWriteSettings(transport: UsbHostManager, payload: ByteArray) {
+        usbCmd(transport, S75ProProfile.Op.BEGIN)
+        usbCmd(transport, S75ProProfile.Op.SETTINGS, b2 = 1, count = 1)
+        usbFeature(transport, payload, readback = false)
+        usbCmd(transport, S75ProProfile.Op.END)
+    }
+
+    private fun usbBlock(transport: UsbHostManager, op: Int, block: ByteArray) {
+        usbCmd(transport, S75ProProfile.Op.BEGIN)
+        usbCmd(transport, op, 0, S75ProProfile.BLOCK_PACKETS)
+        usbSendBlockChunks(transport, block)
+        usbCmd(transport, S75ProProfile.Op.END)
+        usbCmd(transport, S75ProProfile.Op.APPLY)
+    }
+
+    private fun sendDongleMany(transport: UsbHostManager, frames: List<ByteArray>) {
+        frames.forEach { frame ->
+            transport.transferInterrupt(frame, timeoutMs = 400, readResponse = true)
+            Thread.sleep(2)
+        }
+    }
+}
