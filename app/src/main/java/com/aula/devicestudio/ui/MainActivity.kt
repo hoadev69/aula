@@ -73,13 +73,12 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.aula.devicestudio.ui.model.StudioTab
 import com.aula.devicestudio.ui.components.LightingPanel
 import com.aula.devicestudio.ui.components.KeysMacroPanel
@@ -240,7 +239,7 @@ private fun AulaDeviceStudioScreen(
             scope.launch {
                 val res = withContext(Dispatchers.IO) {
                     runCatching {
-                        val name = uri.path?.substringAfterLast('/') ?: "backup.json"
+                        val name = resolveDisplayName(context, uri) ?: "backup.json"
                         backupManager.loadFromUri(uri, name)
                     }
                 }
@@ -683,7 +682,7 @@ private fun AulaDeviceStudioScreen(
             RegisteredDevicesCard(
                 drivers = registeredDrivers,
                 activeDriver = activeDriver,
-                onSelectDriver = { driver ->
+                onSelectDriver = { driver: DeviceDriver ->
                     selectedDriverOverride = driver
                     usbHostManager.log(
                         LogLevel.INFO,
@@ -813,9 +812,10 @@ private fun AulaDeviceStudioScreen(
         )
     }
 }
+}
 
 @Composable
-private fun UsbDeviceAndInterfaceCard(
+fun UsbDeviceAndInterfaceCard(
     connectionState: UsbConnectionState,
     discoveredDevices: List<UsbDeviceSummary>,
     onScanAndConnect: () -> Unit,
@@ -919,17 +919,18 @@ private fun UsbDeviceAndInterfaceCard(
                 }
             }
 
-            if (connectionState is UsbConnectionState.Connected) {
+            val connected = connectionState as? UsbConnectionState.Connected
+            if (connected != null) {
                 Text(
                     text = "Danh sách UsbInterface (chạm để đổi interface thủ công):",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    connectionState.device.interfaces.forEach { iface ->
+                    connected.device.interfaces.forEach { iface: UsbInterfaceInfo ->
                         InterfaceRow(
                             iface = iface,
-                            isSelected = iface.index == connectionState.activeInterfaceIndex,
+                            isSelected = iface.index == connected.activeInterfaceIndex,
                             onClick = { onSelectInterface(iface.index) }
                         )
                     }
@@ -945,7 +946,7 @@ private fun UsbDeviceAndInterfaceCard(
                     Spacer(Modifier.width(6.dp))
                     Text("Quét & Kết nối USB")
                 }
-                if (connectionState is UsbConnectionState.Connected) {
+                if (connected != null) {
                     OutlinedButton(onClick = onDisconnect) { Text("Ngắt") }
                 }
             }
@@ -954,7 +955,7 @@ private fun UsbDeviceAndInterfaceCard(
 }
 
 @Composable
-private fun InterfaceRow(
+fun InterfaceRow(
     iface: UsbInterfaceInfo,
     isSelected: Boolean,
     onClick: () -> Unit
@@ -1015,7 +1016,7 @@ private fun InterfaceRow(
 }
 
 @Composable
-private fun RegisteredDevicesCard(
+fun RegisteredDevicesCard(
     drivers: List<DeviceDriver>,
     activeDriver: DeviceDriver,
     onSelectDriver: (DeviceDriver) -> Unit
@@ -1092,7 +1093,7 @@ private fun RegisteredDevicesCard(
 }
 
 @Composable
-private fun HexConsoleCard(
+fun HexConsoleCard(
     logs: List<ConsoleLogEntry>,
     onCopyLog: () -> Unit,
     onClearLog: () -> Unit
@@ -1188,7 +1189,7 @@ private fun HexConsoleCard(
     }
 }
 
-private fun resolveDisplayName(context: Context, uri: Uri): String? {
+fun resolveDisplayName(context: Context, uri: Uri): String? {
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
         if (cursor.moveToFirst()) {
             val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)

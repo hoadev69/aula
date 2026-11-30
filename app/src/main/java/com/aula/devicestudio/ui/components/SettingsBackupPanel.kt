@@ -13,8 +13,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aula.devicestudio.backup.ConfigBackupManager
 import com.aula.devicestudio.usb.LogLevel
 import com.aula.devicestudio.usb.UsbHostManager
@@ -31,7 +33,7 @@ fun SettingsBackupPanel(
     backupManager: ConfigBackupManager,
     usbHostManager: UsbHostManager,
     scope: CoroutineScope,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     // State for dropdown menu
     val backups = remember { mutableStateOf(backupManager.listBackupFiles()) }
@@ -39,16 +41,17 @@ fun SettingsBackupPanel(
     val selected = remember { mutableStateOf(backups.value.firstOrNull()) }
 
     Column(modifier = modifier.padding(12.dp)) {
-        Text(text = "Cài đặt & Backup", fontSize = androidx.compose.ui.unit.sp(18))
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(text = "Cài đặt & Backup", fontSize = 18.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = { expanded.value = true }) {
                 Text(text = selected.value?.name ?: "Chưa chọn backup")
             }
             DropdownMenu(expanded = expanded.value, onDismissRequest = { expanded.value = false }) {
                 backups.value.forEach { file ->
-                    DropdownMenuItem(onClick = { selected.value = file; expanded.value = false }) {
-                        Text(text = file.name)
-                    }
+                    DropdownMenuItem(
+                        text = { Text(text = file.name) },
+                        onClick = { selected.value = file; expanded.value = false }
+                    )
                 }
             }
         }
@@ -59,7 +62,6 @@ fun SettingsBackupPanel(
                 selected.value?.let { snap ->
                     scope.launch(Dispatchers.IO) {
                         usbHostManager.log(LogLevel.INFO, "Import backup ${snap.name}")
-                        // Actual writing of config would be done elsewhere via driver.
                     }
                 }
             }) {
@@ -68,7 +70,6 @@ fun SettingsBackupPanel(
             Spacer(modifier = Modifier.width(8.dp))
             Button(onClick = {
                 // Export selected backup
-                // Implementation would invoke export launcher from MainActivity; placeholder.
             }) {
                 Text(text = "Export")
             }

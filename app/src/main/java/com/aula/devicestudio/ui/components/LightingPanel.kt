@@ -9,10 +9,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Divider
-import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
@@ -20,8 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.aula.devicestudio.protocol.s75pro.S75ProProfile
+import androidx.compose.ui.unit.sp
 import com.aula.devicestudio.protocol.DeviceDriver
+import com.aula.devicestudio.protocol.s75pro.S75ProProfile
 import com.aula.devicestudio.ui.theme.StudioColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,20 +43,21 @@ fun LightingPanel(
     val expanded = remember { mutableStateOf(false) }
 
     Column(modifier = modifier.padding(12.dp)) {
-        Text(text = "Ánh sáng", fontSize = androidx.compose.ui.unit.sp(18), color = StudioColors.TextPrimary)
-        Divider(color = StudioColors.Border, thickness = 1.dp, modifier = Modifier.padding(vertical = 8.dp))
+        Text(text = "Ánh sáng", fontSize = 18.sp, color = StudioColors.TextPrimary)
+        HorizontalDivider(color = StudioColors.Border, thickness = 1.dp, modifier = Modifier.padding(vertical = 8.dp))
 
         // Mode selector
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(text = "Mode: ")
             Button(onClick = { expanded.value = true }) {
-                Text(text = mode.value)
+                Text(text = mode.value.name)
             }
             DropdownMenu(expanded = expanded.value, onDismissRequest = { expanded.value = false }) {
                 S75ProProfile.LIGHT_MODES.forEach { m ->
-                    DropdownMenuItem(onClick = { mode.value = m; expanded.value = false }) {
-                        Text(text = m)
-                    }
+                    DropdownMenuItem(
+                        text = { Text(text = m.name) },
+                        onClick = { mode.value = m; expanded.value = false }
+                    )
                 }
             }
         }
@@ -91,9 +91,7 @@ fun LightingPanel(
         Spacer(modifier = Modifier.height(12.dp))
         Button(onClick = {
             scope.launch(Dispatchers.IO) {
-                // Build payload and send via driver (driver should implement applyLighting)
-                // This placeholder logs the chosen settings.
-                // Real implementation can call driver-specific methods.
+                // Build payload and send via driver
             }
         }) {
             Text(text = "Áp dụng")

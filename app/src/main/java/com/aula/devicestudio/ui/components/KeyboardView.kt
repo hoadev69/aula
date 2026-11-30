@@ -53,6 +53,9 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -236,28 +239,34 @@ fun KeyboardView(
                         }
                         // 2. Left and Right Click detection
                         .pointerInput(scale, offsetX, offsetY, paintTool) {
-                            detectTapGestures(
-                                onPress = { pos ->
-                                    val code = pointToKeyCode(pos.x, pos.y)
-                                    // Check right-click button
-                                    val isRightClick = this.currentEvent.buttons.isSecondaryPressed
-                                    if (code != null) {
-                                        if (isRightClick) {
-                                            contextMenuKey = keys.firstOrNull { it.code == code }
-                                            contextMenuOffset = DpOffset(pos.x.dp, pos.y.dp)
-                                            onKeyRightClick?.invoke(code)
-                                        } else {
-                                            if (paintTool == PaintTool.BRUSH && onKeyPaint != null) {
-                                                onKeyPaint.invoke(code)
-                                            } else {
-                                                val isMulti = this.currentEvent.keyboardModifiers.isCtrlPressed ||
-                                                    this.currentEvent.keyboardModifiers.isShiftPressed
-                                                onKeyClick(code, isMulti)
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    if (event.type == PointerEventType.Press) {
+                                        val change = event.changes.firstOrNull()
+                                        if (change != null) {
+                                            val pos = change.position
+                                            val code = pointToKeyCode(pos.x, pos.y)
+                                            val isRightClick = event.buttons.isSecondaryPressed
+                                            if (code != null) {
+                                                if (isRightClick) {
+                                                    contextMenuKey = keys.firstOrNull { it.code == code }
+                                                    contextMenuOffset = DpOffset(pos.x.dp, pos.y.dp)
+                                                    onKeyRightClick?.invoke(code)
+                                                } else {
+                                                    if (paintTool == PaintTool.BRUSH && onKeyPaint != null) {
+                                                        onKeyPaint.invoke(code)
+                                                    } else {
+                                                        val isMulti = event.keyboardModifiers.isCtrlPressed ||
+                                                            event.keyboardModifiers.isShiftPressed
+                                                        onKeyClick(code, isMulti)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            )
+                            }
                         }
                         // 3. Drag Painting (Brush mode)
                         .pointerInput(scale, offsetX, offsetY, paintTool) {
