@@ -7,6 +7,7 @@ import com.aula.devicestudio.protocol.DeviceProfile
 import com.aula.devicestudio.protocol.DriverPresetAction
 import com.aula.devicestudio.protocol.FeatureApplyOutcome
 import com.aula.devicestudio.protocol.FeatureCapability
+import com.aula.devicestudio.protocol.FeatureReadOutcome
 import com.aula.devicestudio.protocol.FeatureSupport
 import com.aula.devicestudio.protocol.KbLightingConfig
 import com.aula.devicestudio.protocol.LinkRole
@@ -36,7 +37,7 @@ class S75ProDriver : DeviceDriver {
         DeviceFeature.KB_LIGHTING to FeatureCapability(DeviceFeature.KB_LIGHTING, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
         DeviceFeature.KB_SIDE_BAR to FeatureCapability(DeviceFeature.KB_SIDE_BAR, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
         DeviceFeature.KB_PER_KEY_RGB to FeatureCapability(DeviceFeature.KB_PER_KEY_RGB, FeatureSupport.READ_WRITE_SUPPORTED, verified = true, confirmsWrite = false),
-        DeviceFeature.KB_KEYMAP to FeatureCapability(DeviceFeature.KB_KEYMAP, FeatureSupport.READ_WRITE_SUPPORTED, verified = true, confirmsWrite = false),
+        DeviceFeature.KB_KEYMAP to FeatureCapability(DeviceFeature.KB_KEYMAP, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
         DeviceFeature.KB_SETTINGS to FeatureCapability(DeviceFeature.KB_SETTINGS, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
         DeviceFeature.KB_SCREEN to FeatureCapability(DeviceFeature.KB_SCREEN, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
         DeviceFeature.KB_CLOCK_SYNC to FeatureCapability(DeviceFeature.KB_CLOCK_SYNC, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false)
@@ -81,6 +82,30 @@ class S75ProDriver : DeviceDriver {
                 FeatureApplyOutcome.SentUnconfirmed
             }
             else -> FeatureApplyOutcome.Unsupported
+        }
+    }
+
+    override fun readFeature(
+        transport: UsbHostManager,
+        linkRole: LinkRole,
+        feature: DeviceFeature
+    ): FeatureReadOutcome {
+        return when (feature) {
+            DeviceFeature.KB_PER_KEY_RGB -> {
+                if (linkRole != LinkRole.USB) {
+                    FeatureReadOutcome.Unsupported
+                } else {
+                    val block = readLivePerKeyBlockUsb(transport)
+                        ?: return FeatureReadOutcome.Failed("OP 0xF5 returned no data")
+                    val decoded = S75ProProfile.decodeUserLightBlock(block)
+                    if (decoded.isEmpty()) {
+                        FeatureReadOutcome.Failed("Decoded Per-Key RGB block is empty")
+                    } else {
+                        FeatureReadOutcome.Value(decoded)
+                    }
+                }
+            }
+            else -> FeatureReadOutcome.Unsupported
         }
     }
 

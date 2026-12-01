@@ -295,6 +295,21 @@ class LiveApplyEngine(
         }
     }
 
+    fun recordReadback(driver: DeviceDriver, feature: DeviceFeature, value: Any) {
+        val stateKey = driver.profile.id to feature
+        val prev = _featureStates.value[stateKey]
+        val keepPending = prev != null &&
+            (prev.status == LiveApplyStatus.PENDING || prev.status == LiveApplyStatus.APPLYING)
+        val next = FeatureSyncState(
+            feature = feature,
+            status = if (keepPending) prev!!.status else LiveApplyStatus.READBACK,
+            selectedValue = if (keepPending) prev!!.selectedValue else value,
+            appliedValue = prev?.appliedValue,
+            readbackValue = value
+        )
+        setState(stateKey, next)
+    }
+
     fun cancelAll() {
         synchronized(lock) {
             sessionGeneration++

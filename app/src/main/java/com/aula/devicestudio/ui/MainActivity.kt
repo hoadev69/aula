@@ -50,7 +50,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -73,6 +72,8 @@ import androidx.core.content.IntentCompat
 import com.aula.devicestudio.backup.ConfigBackupManager
 import com.aula.devicestudio.protocol.AutoClockSyncCoordinator
 import com.aula.devicestudio.protocol.DeviceDriver
+import com.aula.devicestudio.protocol.DeviceFeature
+import com.aula.devicestudio.protocol.DeviceStateSyncCoordinator
 import com.aula.devicestudio.protocol.DeviceInfoResult
 import com.aula.devicestudio.protocol.DeviceKind
 import com.aula.devicestudio.protocol.DeviceRegistry
@@ -125,7 +126,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var usbHostManager: UsbHostManager
     private lateinit var backupManager: ConfigBackupManager
     private lateinit var activityScope: CoroutineScope
+    private lateinit var liveApplyEngine: LiveApplyEngine
     private lateinit var autoClockSync: AutoClockSyncCoordinator
+    private lateinit var deviceStateSync: DeviceStateSyncCoordinator
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -133,10 +136,15 @@ class MainActivity : ComponentActivity() {
         usbHostManager = UsbHostManager(applicationContext)
         backupManager = ConfigBackupManager(applicationContext)
         activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        liveApplyEngine = LiveApplyEngine(activityScope, usbHostManager)
         autoClockSync = AutoClockSyncCoordinator(activityScope, usbHostManager)
+        deviceStateSync = DeviceStateSyncCoordinator(activityScope, usbHostManager, liveApplyEngine)
         activityScope.launch {
             usbHostManager.connectionState.collect { state ->
-                autoClockSync.onSessionChanged(state.toActiveSession())
+                val session = state.toActiveSession()
+                liveApplyEngine.onSessionChanged(session)
+                autoClockSync.onSessionChanged(session)
+                deviceStateSync.onSessionChanged(session)
             }
         }
         usbHostManager.registerReceivers()
@@ -147,7 +155,9 @@ class MainActivity : ComponentActivity() {
             AulaStudioTheme {
                 AulaDeviceStudioAppShell(
                     usbHostManager = usbHostManager,
-                    backupManager = backupManager
+                    backupManager = backupManager,
+                    liveApplyEngine = liveApplyEngine,
+                    deviceStateSync = deviceStateSync
                 )
             }
         }
@@ -160,7 +170,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        deviceStateSync.dispose()
         autoClockSync.dispose()
+        liveApplyEngine.cancelAll()
         activityScope.cancel()
         usbHostManager.unregisterReceivers()
         usbHostManager.disconnect()
@@ -187,7 +199,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AulaDeviceStudioAppShell(
     usbHostManager: UsbHostManager,
-    backupManager: ConfigBackupManager
+    backupManager: ConfigBackupManager,
+    liveApplyEngine: LiveApplyEngine,
+    deviceStateSync: DeviceStateSyncCoordinator
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -200,16 +214,7 @@ private fun AulaDeviceStudioAppShell(
     val connectionState by usbHostManager.connectionState.collectAsState()
     val discoveredDevices by usbHostManager.discoveredDevices.collectAsState()
     val logs by usbHostManager.logs.collectAsState()
-
-    val liveApplyEngine = remember(usbHostManager, scope) {
-        LiveApplyEngine(scope = scope, usbHostManager = usbHostManager)
-    }
-    LaunchedEffect(connectionState) {
-        liveApplyEngine.onSessionChanged(connectionState.toActiveSession())
-    }
-    DisposableEffect(liveApplyEngine) {
-        onDispose { liveApplyEngine.cancelAll() }
-    }
+    val syncSnapshot by deviceStateSync.snapshot.collectAsState()
 
     val registeredDrivers = remember { DeviceRegistry.allDrivers() }
     val connectedState = connectionState as? UsbConnectionState.Connected
@@ -234,6 +239,16 @@ private fun AulaDeviceStudioAppShell(
     }
 
     var deviceInfoMap by remember { mutableStateOf<Map<String, DeviceInfoResult>>(emptyMap()) }
+    var perKeyDirty by remember { mutableStateOf(false) }
+
+    LaunchedEffect(connectedState?.device?.device?.deviceId) {
+        perKeyDirty = false
+    }
+    LaunchedEffect(syncSnapshot.deviceInfo) {
+        syncSnapshot.deviceInfo?.let { info ->
+            deviceInfoMap = deviceInfoMap + (info.modelId to info)
+        }
+    }
 
     val profiles = remember(strings) {
         listOf(
@@ -246,6 +261,13 @@ private fun AulaDeviceStudioAppShell(
 
     // Keyboard workspace state
     var perKeyColors by remember { mutableStateOf<Map<Int, Triple<Int, Int, Int>>>(emptyMap()) }
+    LaunchedEffect(syncSnapshot.featureValues) {
+        @Suppress("UNCHECKED_CAST")
+        val syncedRgb = syncSnapshot.featureValues[DeviceFeature.KB_PER_KEY_RGB] as? Map<Int, Triple<Int, Int, Int>>
+        if (syncedRgb != null && !perKeyDirty) {
+            perKeyColors = syncedRgb
+        }
+    }
     var selectedKeys by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var selectedKeycode by remember { mutableStateOf<Int?>(null) }
     var activeLayer by remember { mutableStateOf("Base") }
@@ -323,6 +345,8 @@ private fun AulaDeviceStudioAppShell(
     val triggerReadInfo: (DeviceDriver) -> Unit = { drv ->
         if (connectedState == null) {
             Toast.makeText(context, strings.toastConnectUsbFirst, Toast.LENGTH_SHORT).show()
+        } else if (connectedState.device.matchedDriver?.profile?.id == drv.profile.id) {
+            deviceStateSync.refresh(connectionState.toActiveSession())
         } else {
             isBusy = true
             scope.launch {
@@ -524,6 +548,7 @@ private fun AulaDeviceStudioAppShell(
                                                             }
                                                         }
                                                         showNotice(s.toastAppliedKeyboard)
+                                                        perKeyDirty = false
                                                     } catch (e: Exception) {
                                                         usbHostManager.log(LogLevel.ERROR, "Apply error: ${e.message}")
                                                     } finally {
@@ -538,7 +563,10 @@ private fun AulaDeviceStudioAppShell(
                                         onOpenHexConsole = { showHexConsoleDialog = true },
                                         onPlaceholderNotice = showNotice,
                                         perKeyColors = perKeyColors,
-                                        onUpdatePerKeyColors = { perKeyColors = it },
+                                        onUpdatePerKeyColors = {
+                                            perKeyDirty = true
+                                            perKeyColors = it
+                                        },
                                         selectedKeys = selectedKeys,
                                         selectedKeycode = selectedKeycode,
                                         onKeyClick = { code, isMulti ->
@@ -551,12 +579,19 @@ private fun AulaDeviceStudioAppShell(
                                         },
                                         onKeyPaint = { code ->
                                             when (paintTool) {
-                                                PaintTool.BRUSH -> perKeyColors = perKeyColors + (code to primaryColor)
+                                                PaintTool.BRUSH -> {
+                                                    perKeyDirty = true
+                                                    perKeyColors = perKeyColors + (code to primaryColor)
+                                                }
                                                 PaintTool.FILL_ALL -> {
+                                                    perKeyDirty = true
                                                     val all = S75ProProfile.LAYOUT.map { it.code }
                                                     perKeyColors = all.associateWith { primaryColor }
                                                 }
-                                                PaintTool.ERASER -> perKeyColors = perKeyColors - code
+                                                PaintTool.ERASER -> {
+                                                    perKeyDirty = true
+                                                    perKeyColors = perKeyColors - code
+                                                }
                                                 PaintTool.SELECT -> {
                                                     selectedKeycode = code
                                                     selectedKeys = setOf(code)

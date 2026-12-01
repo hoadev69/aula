@@ -123,6 +123,13 @@ interface DeviceDriver {
         feature: DeviceFeature,
         value: Any
     ): FeatureApplyOutcome = FeatureApplyOutcome.Unsupported
+
+    /** Đọc giá trị thực tế của một tính năng nếu giao thức hỗ trợ đọc ngược. */
+    fun readFeature(
+        transport: UsbHostManager,
+        linkRole: LinkRole,
+        feature: DeviceFeature
+    ): FeatureReadOutcome = FeatureReadOutcome.Unsupported
 }
 
 enum class FeatureSupport {
@@ -162,6 +169,12 @@ sealed class FeatureApplyOutcome {
     data object SentUnconfirmed : FeatureApplyOutcome()
     data class Failed(val reason: String) : FeatureApplyOutcome()
     data object Unsupported : FeatureApplyOutcome()
+}
+
+sealed class FeatureReadOutcome {
+    data class Value(val value: Any) : FeatureReadOutcome()
+    data class Failed(val reason: String) : FeatureReadOutcome()
+    data object Unsupported : FeatureReadOutcome()
 }
 
 data class KbLightingConfig(
