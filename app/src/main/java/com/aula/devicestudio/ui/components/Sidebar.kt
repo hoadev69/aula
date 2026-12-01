@@ -1,9 +1,11 @@
 package com.aula.devicestudio.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,431 +17,400 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuOpen
-import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.BatteryFull
+import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Cable
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Usb
-import androidx.compose.material3.Badge
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aula.devicestudio.protocol.DeviceDriver
+import com.aula.devicestudio.protocol.DeviceInfoResult
 import com.aula.devicestudio.protocol.LinkRole
-import com.aula.devicestudio.ui.model.StudioTab
+import com.aula.devicestudio.ui.model.AppDestination
 import com.aula.devicestudio.ui.theme.StudioColors
 import com.aula.devicestudio.usb.UsbConnectionState
 import com.aula.devicestudio.usb.UsbDeviceSummary
 
+/**
+ * Fixed left desktop Sidebar modeled after AULA Toolkit Sidebar.tsx:
+ * - Home destination
+ * - DEVICES section with online/offline peripheral list, thumbnails, link indicator, real battery, hover & selected states
+ * - Independent vertical scroll and collapse toggle
+ */
 @Composable
 fun Sidebar(
-    currentTab: StudioTab,
-    onTabSelected: (StudioTab) -> Unit,
-    collapsed: Boolean,
-    onToggleCollapse: () -> Unit,
-    activeDriver: DeviceDriver,
+    destination: AppDestination,
+    selectedDriverId: String,
+    drivers: List<DeviceDriver>,
     connectionState: UsbConnectionState,
     discoveredDevices: List<UsbDeviceSummary>,
-    onScanAndConnect: () -> Unit,
-    onDisconnect: () -> Unit,
+    deviceInfoMap: Map<String, DeviceInfoResult>,
+    collapsed: Boolean,
+    onToggleCollapse: () -> Unit,
+    onSelectHome: () -> Unit,
+    onSelectDevice: (DeviceDriver) -> Unit,
+    onRescanUsb: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val sidebarWidth = if (collapsed) 72.dp else 230.dp
+    val width = if (collapsed) 68.dp else 248.dp
+    val connectedSummary = (connectionState as? UsbConnectionState.Connected)?.device
 
-    Surface(
-        modifier = modifier
-            .width(sidebarWidth)
-            .fillMaxHeight(),
-        color = StudioColors.Panel,
-        border = BorderStroke(1.dp, StudioColors.Border)
-    ) {
+    Row(modifier = modifier.fillMaxHeight()) {
         Column(
             modifier = Modifier
+                .width(width)
                 .fillMaxHeight()
-                .padding(8.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+                .background(StudioColors.SidebarBg)
+                .padding(horizontal = 10.dp, vertical = 10.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Header Brand & Collapse Button
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (!collapsed) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(start = 6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(StudioColors.Primary.copy(alpha = 0.2f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Usb,
-                                    contentDescription = null,
-                                    tint = StudioColors.Primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "AULA STUDIO",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = StudioColors.TextPrimary,
-                                    letterSpacing = 1.sp
-                                )
-                                Text(
-                                    text = "Samsung DeX Edition",
-                                    fontSize = 9.sp,
-                                    color = StudioColors.Primary,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
+            // Home navigation button
+            SidebarHomeRow(
+                selected = destination == AppDestination.HOME,
+                collapsed = collapsed,
+                onClick = onSelectHome
+            )
 
-                    IconButton(
-                        onClick = onToggleCollapse,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (collapsed) Icons.Default.Menu else Icons.AutoMirrored.Filled.MenuOpen,
-                            contentDescription = "Thu gọn/Mở rộng",
-                            tint = StudioColors.TextSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
+            Spacer(Modifier.height(14.dp))
 
-                // Device Connection Card
-                DeviceConnectionStatusCard(
-                    connectionState = connectionState,
-                    activeDriver = activeDriver,
-                    discoveredCount = discoveredDevices.size,
-                    collapsed = collapsed,
-                    onScan = onScanAndConnect,
-                    onDisconnect = onDisconnect
-                )
-
-                Spacer(Modifier.height(4.dp))
-
-                // Navigation Items
-                StudioTab.entries.forEach { tab ->
-                    SidebarNavItem(
-                        tab = tab,
-                        isSelected = tab == currentTab,
-                        collapsed = collapsed,
-                        onClick = { onTabSelected(tab) }
-                    )
-                }
-            }
-
-            // Bottom Footer
+            // DEVICES section header + Rescan icon
             if (!collapsed) {
-                Surface(
-                    color = StudioColors.PanelVariant.copy(alpha = 0.5f),
-                    shape = RoundedCornerShape(8.dp),
-                    border = BorderStroke(1.dp, StudioColors.Border),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "DeX Mouse Ready",
-                            fontSize = 10.sp,
-                            color = StudioColors.AccentGreen,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "v1.0",
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = StudioColors.TextMuted
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DeviceConnectionStatusCard(
-    connectionState: UsbConnectionState,
-    activeDriver: DeviceDriver,
-    discoveredCount: Int,
-    collapsed: Boolean,
-    onScan: () -> Unit,
-    onDisconnect: () -> Unit
-) {
-    val isConnected = connectionState is UsbConnectionState.Connected
-    val isAwaiting = connectionState is UsbConnectionState.AwaitingPermission
-
-    val (statusLabel, statusColor) = when {
-        isConnected -> "Online" to StudioColors.AccentGreen
-        isAwaiting -> "Xin quyền" to StudioColors.AccentAmber
-        else -> "Chưa cắm" to StudioColors.TextMuted
-    }
-
-    val linkRole = (connectionState as? UsbConnectionState.Connected)?.device?.linkRole ?: LinkRole.USB
-
-    Surface(
-        color = if (isConnected) StudioColors.PanelVariant else StudioColors.PanelVariant.copy(alpha = 0.6f),
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(
-            1.dp,
-            if (isConnected) StudioColors.Primary.copy(alpha = 0.5f) else StudioColors.Border
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        if (collapsed) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(contentAlignment = Alignment.TopEnd) {
-                    Icon(
-                        imageVector = if (linkRole == LinkRole.USB) Icons.Default.Cable else Icons.Default.Radio,
-                        contentDescription = null,
-                        tint = statusColor,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(statusColor)
-                    )
-                }
-                IconButton(onClick = onScan, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Scan", tint = StudioColors.Primary, modifier = Modifier.size(16.dp))
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = activeDriver.profile.brand,
-                        fontSize = 10.sp,
-                        color = StudioColors.TextMuted,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(statusColor)
-                        )
-                        Text(
-                            text = statusLabel,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = statusColor
-                        )
-                    }
-                }
-
-                Text(
-                    text = activeDriver.profile.name,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = StudioColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (linkRole == LinkRole.USB) Icons.Default.Cable else Icons.Default.Radio,
-                            contentDescription = null,
-                            tint = StudioColors.Primary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = linkRole.label,
-                            fontSize = 11.sp,
-                            color = StudioColors.TextSecondary
-                        )
-                    }
-
-                    if (isConnected) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (linkRole == LinkRole.USB) Icons.Default.BatteryChargingFull else Icons.Default.BatteryFull,
-                                contentDescription = null,
-                                tint = StudioColors.AccentGreen,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = if (linkRole == LinkRole.USB) "Sạc" else "100%",
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = StudioColors.TextSecondary
-                            )
-                        }
-                    }
-                }
-
-                if (isConnected) {
-                    val dev = (connectionState as UsbConnectionState.Connected).device
-                    Text(
-                        text = "${dev.vidHex}:${dev.pidHex} (if#${connectionState.activeInterfaceIndex})",
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
+                        text = "DEVICES",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.sp,
                         color = StudioColors.TextMuted
                     )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Button(
-                        onClick = onScan,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(28.dp),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = StudioColors.Primary.copy(alpha = 0.2f),
-                            contentColor = StudioColors.Primary
-                        ),
-                        shape = RoundedCornerShape(6.dp)
+                    IconButton(
+                        onClick = onRescanUsb,
+                        modifier = Modifier.size(24.dp)
                     ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(12.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (isConnected) "Quét lại" else "Kết nối OTG", fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Rescan devices",
+                            tint = StudioColors.TextMuted,
+                            modifier = Modifier.size(14.dp)
+                        )
                     }
+                }
+            } else {
+                HorizontalDivider(color = StudioColors.Border, modifier = Modifier.padding(vertical = 4.dp))
+            }
 
-                    if (isConnected) {
-                        Button(
-                            onClick = onDisconnect,
-                            modifier = Modifier.height(28.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = StudioColors.AccentRed.copy(alpha = 0.2f),
-                                contentColor = StudioColors.AccentRed
-                            ),
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text("Ngắt", fontSize = 10.sp)
-                        }
-                    }
+            // Independently scrollable device list (online devices sorted first)
+            val sortedDrivers = remember(drivers, connectedSummary, discoveredDevices) {
+                drivers.sortedByDescending { d ->
+                    val isOnline = connectedSummary?.matchedDriver?.profile?.id == d.profile.id ||
+                        discoveredDevices.any { it.matchedDriver?.profile?.id == d.profile.id }
+                    if (isOnline) 1 else 0
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                sortedDrivers.forEach { driver ->
+                    val profile = driver.profile
+                    val matchedConn = connectedSummary?.takeIf { it.matchedDriver?.profile?.id == profile.id }
+                    val matchedDiscovered = discoveredDevices.firstOrNull { it.matchedDriver?.profile?.id == profile.id }
+                    val isOnline = matchedConn != null
+                    val isPluggedUnclaimed = !isOnline && matchedDiscovered != null
+                    val role = matchedConn?.linkRole ?: matchedDiscovered?.linkRole
+                    val info = deviceInfoMap[profile.id]
+                    val active = destination == AppDestination.DEVICE && selectedDriverId == profile.id
+
+                    SidebarDeviceItem(
+                        driver = driver,
+                        active = active,
+                        isOnline = isOnline,
+                        isPluggedUnclaimed = isPluggedUnclaimed,
+                        linkRole = role,
+                        batteryPercent = info?.batteryPercent,
+                        charging = info?.charging ?: false,
+                        collapsed = collapsed,
+                        onClick = { onSelectDevice(driver) }
+                    )
+                }
+            }
+
+            HorizontalDivider(color = StudioColors.Border, modifier = Modifier.padding(vertical = 8.dp))
+
+            // Footer: OTG count + Collapse toggle
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!collapsed) {
+                    Text(
+                        text = if (discoveredDevices.isEmpty()) "No USB OTG detected"
+                        else "${discoveredDevices.size} USB OTG attached",
+                        fontSize = 11.sp,
+                        color = StudioColors.TextMuted,
+                        modifier = Modifier.padding(start = 6.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onToggleCollapse,
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        imageVector = if (collapsed) Icons.Default.Menu else Icons.AutoMirrored.Filled.MenuOpen,
+                        contentDescription = "Toggle Sidebar",
+                        tint = StudioColors.TextSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
                 }
             }
         }
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(StudioColors.Border)
+        )
     }
 }
 
 @Composable
-private fun SidebarNavItem(
-    tab: StudioTab,
-    isSelected: Boolean,
+private fun SidebarHomeRow(
+    selected: Boolean,
     collapsed: Boolean,
     onClick: () -> Unit
 ) {
-    val bg = if (isSelected) StudioColors.PanelHover else Color.Transparent
-    val border = if (isSelected) BorderStroke(1.dp, StudioColors.Primary.copy(alpha = 0.6f)) else null
-    val contentColor = if (isSelected) StudioColors.Primary else StudioColors.TextSecondary
-
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
+            .hoverable(interaction)
             .clickable(onClick = onClick),
-        color = bg,
-        border = border,
+        color = when {
+            selected -> StudioColors.PanelVariant
+            hovered -> StudioColors.PanelHover
+            else -> Color.Transparent
+        },
+        border = if (selected) BorderStroke(1.dp, StudioColors.BorderLight) else null,
         shape = RoundedCornerShape(10.dp)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = if (collapsed) 8.dp else 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = if (collapsed) 0.dp else 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.Start
         ) {
+            if (!collapsed && selected) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(16.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(StudioColors.Primary)
+                )
+                Spacer(Modifier.width(8.dp))
+            }
             Icon(
-                imageVector = tab.icon,
-                contentDescription = tab.title,
-                tint = contentColor,
-                modifier = Modifier.size(20.dp)
+                imageVector = Icons.Default.Home,
+                contentDescription = "Home",
+                tint = if (selected) StudioColors.Primary else StudioColors.TextSecondary,
+                modifier = Modifier.size(18.dp)
             )
-
             if (!collapsed) {
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "Home",
+                    fontSize = 13.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (selected) StudioColors.TextPrimary else StudioColors.TextSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SidebarDeviceItem(
+    driver: DeviceDriver,
+    active: Boolean,
+    isOnline: Boolean,
+    isPluggedUnclaimed: Boolean,
+    linkRole: LinkRole?,
+    batteryPercent: Int?,
+    charging: Boolean,
+    collapsed: Boolean,
+    onClick: () -> Unit
+) {
+    val p = driver.profile
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (isOnline || active || hovered) 1f else 0.72f)
+            .clip(RoundedCornerShape(10.dp))
+            .hoverable(interaction)
+            .clickable(onClick = onClick),
+        color = when {
+            active -> StudioColors.PanelVariant
+            hovered -> StudioColors.PanelHover
+            else -> Color.Transparent
+        },
+        border = when {
+            active -> BorderStroke(1.dp, StudioColors.Primary.copy(alpha = 0.65f))
+            hovered -> BorderStroke(1.dp, StudioColors.Border)
+            else -> null
+        },
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        if (collapsed) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                DeviceAssetImage(
+                    modelId = p.id,
+                    kind = p.kind,
+                    modifier = Modifier.size(34.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 6.dp)
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                isOnline -> StudioColors.AccentGreen
+                                isPluggedUnclaimed -> StudioColors.AccentAmber
+                                else -> StudioColors.TextMuted
+                            }
+                        )
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    color = StudioColors.InputBg,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, StudioColors.Border),
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    DeviceAssetImage(
+                        modelId = p.id,
+                        kind = p.kind,
+                        modifier = Modifier
+                            .padding(4.dp)
+                            .fillMaxWidth()
+                    )
+                }
+
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = tab.title,
-                        fontSize = 13.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) StudioColors.TextPrimary else StudioColors.TextSecondary
+                        text = p.brand,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = StudioColors.TextMuted
                     )
                     Text(
-                        text = tab.subtitle,
-                        fontSize = 9.sp,
-                        color = StudioColors.TextMuted,
+                        text = p.name,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = StudioColors.TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(Modifier.height(2.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val statusTint = when {
+                            isOnline -> StudioColors.AccentGreen
+                            isPluggedUnclaimed -> StudioColors.AccentAmber
+                            else -> StudioColors.TextMuted
+                        }
+                        if (isOnline) {
+                            Icon(
+                                imageVector = if (linkRole == LinkRole.DONGLE) Icons.Default.Radio else Icons.Default.Cable,
+                                contentDescription = null,
+                                tint = statusTint,
+                                modifier = Modifier.size(11.dp)
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(statusTint)
+                            )
+                        }
+                        Text(
+                            text = when {
+                                isOnline -> if (linkRole == LinkRole.DONGLE) "2.4G" else "USB"
+                                isPluggedUnclaimed -> "Tap to claim"
+                                else -> "Offline"
+                            },
+                            fontSize = 11.sp,
+                            color = statusTint
+                        )
+                        if (batteryPercent != null) {
+                            Spacer(Modifier.weight(1f))
+                            Icon(
+                                imageVector = if (charging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
+                                contentDescription = null,
+                                tint = StudioColors.TextSecondary,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = "$batteryPercent%",
+                                fontSize = 11.sp,
+                                color = StudioColors.TextSecondary
+                            )
+                        }
+                    }
                 }
             }
         }

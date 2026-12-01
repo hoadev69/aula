@@ -1,0 +1,441 @@
+package com.aula.devicestudio.ui.components
+
+import android.hardware.usb.UsbDevice
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Mouse
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.aula.devicestudio.protocol.DeviceDriver
+import com.aula.devicestudio.protocol.DeviceInfoResult
+import com.aula.devicestudio.protocol.DeviceKind
+import com.aula.devicestudio.ui.theme.StudioColors
+import com.aula.devicestudio.usb.UsbConnectionState
+import com.aula.devicestudio.usb.UsbDeviceSummary
+import java.util.Calendar
+
+/**
+ * Desktop peripheral manager HomeScreen modeled after AULA Toolkit Home.tsx (Section 6).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun HomeScreen(
+    drivers: List<DeviceDriver>,
+    connectionState: UsbConnectionState,
+    discoveredDevices: List<UsbDeviceSummary>,
+    deviceInfoMap: Map<String, DeviceInfoResult>,
+    activeProfileIndex: Int,
+    profiles: List<Pair<Int, String>>,
+    onSelectProfile: (Int) -> Unit,
+    onConfigureDevice: (DeviceDriver) -> Unit,
+    onRescanUsb: () -> Unit,
+    onConnectSpecificUsb: (UsbDevice) -> Unit,
+    onDisconnectUsb: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val connectedSummary = (connectionState as? UsbConnectionState.Connected)?.device
+    val onlineCount = remember(drivers, connectedSummary) {
+        if (connectedSummary != null) 1 else 0
+    }
+    val greeting = remember {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        when {
+            hour < 6 -> "Good night"
+            hour < 12 -> "Good morning"
+            hour < 18 -> "Good afternoon"
+            else -> "Good evening"
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
+    ) {
+        // 1. Welcome & Connected Summary Banner
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(StudioColors.PrimaryGlow),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(StudioColors.Primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("A", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = "AULA PERIPHERAL SUITE · SAMSUNG DEX",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.1.sp,
+                    color = StudioColors.PrimaryLight
+                )
+                Text(
+                    text = greeting,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = StudioColors.TextPrimary
+                )
+                Text(
+                    text = if (connectedSummary != null) {
+                        "${connectedSummary.matchedDriver?.profile?.name ?: connectedSummary.productName} · ${connectedSummary.linkRole.label} (${connectedSummary.vidHex}:${connectedSummary.pidHex})"
+                    } else if (discoveredDevices.isNotEmpty()) {
+                        "${discoveredDevices.size} USB OTG device(s) detected — select below to claim interface"
+                    } else {
+                        "No active peripheral connected. Connect your AULA keyboard or mouse via USB-C / 2.4G OTG."
+                    },
+                    fontSize = 13.sp,
+                    color = StudioColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = onlineCount.toString(),
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (onlineCount > 0) StudioColors.AccentGreen else StudioColors.TextMuted
+                )
+                Text(
+                    text = "CONNECTED",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.sp,
+                    color = StudioColors.TextMuted
+                )
+            }
+        }
+
+        HorizontalDivider(color = StudioColors.Border, thickness = 1.dp)
+
+        // 2. Supported Devices Grid Header + Rescan Action
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "Devices",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = StudioColors.TextPrimary
+                )
+                Text(
+                    text = "Select a connected device or preview a device workspace",
+                    fontSize = 12.sp,
+                    color = StudioColors.TextMuted
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (connectionState is UsbConnectionState.Connected) {
+                    SecondaryActionButton(
+                        text = "Disconnect",
+                        onClick = onDisconnectUsb
+                    )
+                }
+                SecondaryActionButton(
+                    text = "Rescan USB",
+                    icon = Icons.Default.Refresh,
+                    onClick = onRescanUsb
+                )
+            }
+        }
+
+        // 3. Professional 2-Column Device Cards Grid
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val twoColumn = maxWidth >= 780.dp
+            if (twoColumn) {
+                val rows = drivers.chunked(2)
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    rows.forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            pair.forEach { drv ->
+                                HomeDeviceCard(
+                                    driver = drv,
+                                    connectionState = connectionState,
+                                    info = deviceInfoMap[drv.profile.id],
+                                    activeProfileIndex = activeProfileIndex,
+                                    profiles = profiles,
+                                    onSelectProfile = onSelectProfile,
+                                    onConfigure = { onConfigureDevice(drv) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    drivers.forEach { drv ->
+                        HomeDeviceCard(
+                            driver = drv,
+                            connectionState = connectionState,
+                            info = deviceInfoMap[drv.profile.id],
+                            activeProfileIndex = activeProfileIndex,
+                            profiles = profiles,
+                            onSelectProfile = onSelectProfile,
+                            onConfigure = { onConfigureDevice(drv) }
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Live USB OTG Bus Summary (preserves real OTG inspection & manual device claiming)
+        SettingsCard(
+            title = "USB OTG Host Bus (${discoveredDevices.size})",
+            subtitle = "Physical USB devices detected by Android UsbManager"
+        ) {
+            if (discoveredDevices.isEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(Icons.Default.Usb, contentDescription = null, tint = StudioColors.TextMuted, modifier = Modifier.size(22.dp))
+                    Text(
+                        text = "No USB OTG peripheral detected yet. Plug in your AULA cable or 2.4 GHz receiver and click Rescan USB.",
+                        fontSize = 12.sp,
+                        color = StudioColors.TextSecondary
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    discoveredDevices.forEach { dev ->
+                        val isClaimed = connectedSummary?.device?.deviceId == dev.device.deviceId
+                        val interaction = remember { MutableInteractionSource() }
+                        val hovered by interaction.collectIsHoveredAsState()
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .hoverable(interaction)
+                                .clickable { onConnectSpecificUsb(dev.device) },
+                            color = when {
+                                isClaimed -> StudioColors.PrimaryGlow
+                                hovered -> StudioColors.PanelHover
+                                else -> StudioColors.InputBg
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (isClaimed) StudioColors.Primary.copy(alpha = 0.6f) else StudioColors.Border
+                            ),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "${dev.productName} (${dev.manufacturerName})",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = StudioColors.TextPrimary
+                                    )
+                                    Text(
+                                        text = "VID ${dev.vidHex} · PID ${dev.pidHex} · ${dev.interfaces.size} HID interface(s)",
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = StudioColors.TextSecondary
+                                    )
+                                }
+                                StatusBadge(
+                                    text = if (isClaimed) "Claimed" else "Click to Connect",
+                                    color = if (isClaimed) StudioColors.AccentGreen else StudioColors.PrimaryLight
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HomeDeviceCard(
+    driver: DeviceDriver,
+    connectionState: UsbConnectionState,
+    info: DeviceInfoResult?,
+    activeProfileIndex: Int,
+    profiles: List<Pair<Int, String>>,
+    onSelectProfile: (Int) -> Unit,
+    onConfigure: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val p = driver.profile
+    val connectedSummary = (connectionState as? UsbConnectionState.Connected)?.device
+    val isOnline = connectedSummary?.matchedDriver?.profile?.id == p.id
+    val isAwaiting = (connectionState as? UsbConnectionState.AwaitingPermission)?.device?.matchedDriver?.profile?.id == p.id
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = StudioColors.Panel,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, if (isOnline) StudioColors.Primary.copy(alpha = 0.5f) else StudioColors.Border)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Device Visual Thumbnail
+            Surface(
+                color = StudioColors.InputBg,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, StudioColors.Border),
+                modifier = Modifier.size(96.dp)
+            ) {
+                DeviceAssetImage(
+                    modelId = p.id,
+                    kind = p.kind,
+                    modifier = Modifier
+                        .padding(8.dp)
+                        .fillMaxSize()
+                )
+            }
+
+            // Metadata + Badges + Configure CTA
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "${p.brand} · ${p.kind.name}",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.sp,
+                        color = StudioColors.TextMuted
+                    )
+                    Text(
+                        text = p.name,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = StudioColors.TextPrimary
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ConnectionBadge(
+                        isOnline = isOnline,
+                        linkRole = connectedSummary?.linkRole,
+                        isAwaitingPermission = isAwaiting
+                    )
+                    BatteryIndicator(
+                        percent = info?.batteryPercent,
+                        charging = info?.charging ?: false
+                    )
+                    StatusBadge(
+                        text = if (p.verified) "Protocol: ${p.protocolName}" else "Stub · ${p.protocolName}",
+                        color = if (p.verified) StudioColors.TextSecondary else StudioColors.AccentAmber,
+                        icon = if (p.kind == DeviceKind.MOUSE) Icons.Default.Mouse else Icons.Default.Keyboard
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (p.verified) {
+                        StudioSelect(
+                            options = profiles,
+                            selected = activeProfileIndex,
+                            onSelect = onSelectProfile,
+                            minWidth = 132.dp
+                        )
+                    } else {
+                        Spacer(Modifier.width(4.dp))
+                    }
+
+                    PrimaryActionButton(
+                        text = "Configure",
+                        icon = Icons.AutoMirrored.Filled.ArrowForward,
+                        onClick = onConfigure
+                    )
+                }
+            }
+        }
+    }
+}

@@ -1,22 +1,47 @@
 package com.aula.devicestudio.ui.model
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DisplaySettings
 import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Mouse
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
 
-enum class StudioTab(val title: String, val icon: ImageVector, val subtitle: String) {
-    OVERVIEW("Tổng quan", Icons.Default.Computer, "Thông số & Kết nối"),
-    LIGHTING("Ánh sáng", Icons.Default.Palette, "Hiệu ứng LED & Per-Key RGB"),
-    KEYS_MACRO("Phím & Macro", Icons.Default.Keyboard, "Ánh xạ phím & Trình sửa Macro"),
-    SCREEN("Màn hình LCD", Icons.Default.DisplaySettings, "Màn hình TFT 1.14\" 135×240"),
-    SETTINGS_BACKUP("Cài đặt & Backup", Icons.Default.Settings, "Onboard Settings & Quản lý File"),
-    HEX_CONSOLE("Hex Console", Icons.Default.Terminal, "Gói tin TX/RX & Gửi lệnh Dev")
+enum class AppDestination {
+    HOME,
+    DEVICE,
+    APP_SETTINGS
+}
+
+/**
+ * 6-tab navigation shell dedicated to Mouse devices (Section 7).
+ */
+enum class MouseTab(val title: String, val icon: ImageVector) {
+    OVERVIEW("Overview", Icons.Default.Dashboard),
+    DPI("DPI", Icons.Default.Speed),
+    BUTTONS("Buttons", Icons.Default.Mouse),
+    PERFORMANCE("Performance", Icons.Default.Tune),
+    MACROS("Macros", Icons.Default.PlayCircle),
+    DEVICE("Device", Icons.Default.Build)
+}
+
+/**
+ * 7-tab navigation shell dedicated to Keyboard devices (Section 8).
+ */
+enum class KeyboardTab(val title: String, val icon: ImageVector) {
+    OVERVIEW("Overview", Icons.Default.Dashboard),
+    LIGHTING("Lighting", Icons.Default.Lightbulb),
+    KEYS("Keys", Icons.Default.Keyboard),
+    MACROS("Macros", Icons.Default.PlayCircle),
+    SCREEN("Screen", Icons.Default.DisplaySettings),
+    CONFIGURATION("Configuration", Icons.Default.Tune),
+    DEVICE("Device", Icons.Default.Build)
 }
 
 data class MacroStepItem(
@@ -35,15 +60,15 @@ data class UserMacro(
 data class KeyboardProfileState(
     val id: String = "profile_1",
     val name: String = "Profile 1",
-    val lightMode: Int = 11, // Rolling
-    val lightR: Int = 0,
-    val lightG: Int = 229,
-    val lightB: Int = 255,
+    val lightMode: Int = 11,
+    val lightR: Int = 255,
+    val lightG: Int = 90,
+    val lightB: Int = 31,
     val colorful: Boolean = true,
     val brightness: Int = 5,
     val speed: Int = 3,
     val direction: Int = 0,
-    val barMode: Int = 0x20, // Flowing
+    val barMode: Int = 0x20,
     val perKeyColors: Map<Int, Triple<Int, Int, Int>> = emptyMap(),
     val keymapBase: Map<Int, S75ProProfile.KeyAction> = emptyMap(),
     val keymapFn: Map<Int, S75ProProfile.KeyAction> = emptyMap(),
@@ -51,7 +76,7 @@ data class KeyboardProfileState(
     val macros: List<UserMacro> = listOf(
         UserMacro(
             id = "macro_1",
-            name = "Ctrl + C (Copy)",
+            name = "Copy (Ctrl + C)",
             steps = listOf(
                 MacroStepItem("KEY_DOWN", 0xE0),
                 MacroStepItem("KEY_DOWN", 0x06),
@@ -62,7 +87,7 @@ data class KeyboardProfileState(
         ),
         UserMacro(
             id = "macro_2",
-            name = "Ctrl + V (Paste)",
+            name = "Paste (Ctrl + V)",
             steps = listOf(
                 MacroStepItem("KEY_DOWN", 0xE0),
                 MacroStepItem("KEY_DOWN", 0x19),
@@ -74,23 +99,68 @@ data class KeyboardProfileState(
     )
 )
 
-enum class PaintTool(val label: String) {
-    BRUSH("Bút vẽ"),
-    FILL_ALL("Đổ tất cả"),
-    ERASER("Tẩy"),
-    SELECT("Chọn phím")
+/**
+ * Local UI-only preview state for the Mouse UI Shell (DPI, Buttons, Performance).
+ * Kept strictly separated from driver persistence until real Mouse HID opcodes are integrated.
+ */
+data class MouseButtonSlot(
+    val slot: Int,
+    val name: String,
+    val normX: Float,
+    val normY: Float,
+    val locked: Boolean = false
+)
+
+data class MouseUiDraftState(
+    val dpiStages: List<Int> = listOf(400, 800, 1600, 2400, 3200, 6400),
+    val dpiColors: List<Triple<Int, Int, Int>> = listOf(
+        Triple(239, 68, 68),
+        Triple(59, 130, 246),
+        Triple(34, 197, 94),
+        Triple(245, 158, 11),
+        Triple(168, 85, 247),
+        Triple(255, 90, 31)
+    ),
+    val activeDpiStage: Int = 1,
+    val dpiStageCount: Int = 4,
+    val dpiLedMode: Int = 1, // 0=Off, 1=Steady, 2=Breathing
+    val selectedButtonSlot: Int? = 1,
+    val buttonAssignments: Map<Int, String> = emptyMap(),
+    val pollingRateHz: Int = 1000,
+    val sensorMode: Int = 1, // 0=LP, 1=HP, 2=Corded
+    val liftOffMm: Int = 10, // 10 = 1.0mm, 20 = 2.0mm
+    val motionSync: Boolean = true,
+    val angleSnapping: Boolean = false,
+    val rippleControl: Boolean = false,
+    val clickDebounceMs: Int = 4,
+    val sleepSeconds: Int = 300,
+    val receiverLedMode: Int = 0,
+    val rapidFireTimes: Int = 3,
+    val rapidFireIntervalMs: Int = 20
+) {
+    companion object {
+        val DEFAULT_BUTTON_SLOTS = listOf(
+            MouseButtonSlot(0, "Left Click", 0.36f, 0.28f, locked = true),
+            MouseButtonSlot(1, "Right Click", 0.64f, 0.28f),
+            MouseButtonSlot(2, "Middle Click (Wheel)", 0.50f, 0.22f),
+            MouseButtonSlot(4, "Side Forward (M5)", 0.27f, 0.42f),
+            MouseButtonSlot(3, "Side Back (M4)", 0.27f, 0.54f),
+            MouseButtonSlot(5, "DPI Cycle Button", 0.50f, 0.35f)
+        )
+    }
 }
 
-data class UndoSnapshot(
-    val perKeyColors: Map<Int, Triple<Int, Int, Int>>,
-    val keymapBase: Map<Int, S75ProProfile.KeyAction>,
-    val keymapFn: Map<Int, S75ProProfile.KeyAction>
-)
+enum class PaintTool(val label: String) {
+    SELECT("Select"),
+    BRUSH("Brush"),
+    FILL_ALL("Fill All"),
+    ERASER("Eraser")
+}
 
 object DefaultProfiles {
     val INITIAL = listOf(
-        KeyboardProfileState(id = "profile_1", name = "Profile 1", lightMode = 11, lightR = 0, lightG = 229, lightB = 255),
-        KeyboardProfileState(id = "profile_2", name = "Profile 2", lightMode = 1, lightR = 167, lightG = 139, lightB = 250),
-        KeyboardProfileState(id = "profile_3", name = "Profile 3", lightMode = 7, lightR = 74, lightG = 222, lightB = 128)
+        KeyboardProfileState(id = "profile_1", name = "Profile 1", lightMode = 11, lightR = 255, lightG = 90, lightB = 31),
+        KeyboardProfileState(id = "profile_2", name = "Profile 2", lightMode = 1, lightR = 255, lightG = 138, lightB = 76),
+        KeyboardProfileState(id = "profile_3", name = "Profile 3", lightMode = 7, lightR = 232, lightG = 235, lightB = 242)
     )
 }

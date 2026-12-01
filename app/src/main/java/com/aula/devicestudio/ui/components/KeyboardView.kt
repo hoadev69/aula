@@ -86,7 +86,7 @@ fun KeyboardView(
     activeLayer: String = "Base",
     paintTool: PaintTool = PaintTool.SELECT,
     onSelectPaintTool: ((PaintTool) -> Unit)? = null,
-    primaryColor: Triple<Int, Int, Int> = Triple(0, 229, 255),
+    primaryColor: Triple<Int, Int, Int> = Triple(255, 90, 31),
     modifier: Modifier = Modifier
 ) {
     val keys = remember { S75ProProfile.LAYOUT }
@@ -374,7 +374,7 @@ fun KeyboardView(
 
                         // Keycap body
                         val keycapColor = when {
-                            isSelected -> Color(0xFF0C3A5A)
+                            isSelected -> Color(0xFF331810)
                             isHovered -> StudioColors.KeycapHover
                             rgb != null -> {
                                 val factor = 0.65f
@@ -394,10 +394,10 @@ fun KeyboardView(
                             cornerRadius = CornerRadius(4.5f * scale, 4.5f * scale)
                         )
 
-                        // Keycap border (Cyan when hovered or selected)
+                        // Keycap border (AULA Orange when hovered or selected)
                         val borderColor = when {
                             isSelected -> StudioColors.Primary
-                            isHovered -> Color(0xFF67E8F9)
+                            isHovered -> StudioColors.PrimaryLight
                             rgb != null -> Color(
                                 rgb.first.coerceIn(0, 255),
                                 rgb.second.coerceIn(0, 255),

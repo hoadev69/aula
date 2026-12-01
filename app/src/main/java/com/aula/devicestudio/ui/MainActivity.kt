@@ -18,7 +18,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -39,60 +38,28 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Devices
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.UploadFile
-import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import com.aula.devicestudio.ui.model.StudioTab
-import com.aula.devicestudio.ui.components.LightingPanel
-import com.aula.devicestudio.ui.components.KeysMacroPanel
-import com.aula.devicestudio.ui.components.ScreenPanel
-import com.aula.devicestudio.ui.components.SettingsBackupPanel
-import com.aula.devicestudio.ui.components.Sidebar
-import com.aula.devicestudio.ui.components.TopActionBar
 import androidx.compose.runtime.rememberCoroutineScope
-import com.aula.devicestudio.protocol.s75pro.S75ProProfile
-import com.aula.devicestudio.ui.model.DefaultProfiles
-import com.aula.devicestudio.ui.model.PaintTool
-import com.aula.devicestudio.ui.components.KeyboardView
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -101,39 +68,49 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.IntentCompat
 import com.aula.devicestudio.backup.ConfigBackupManager
 import com.aula.devicestudio.protocol.DeviceDriver
+import com.aula.devicestudio.protocol.DeviceInfoResult
+import com.aula.devicestudio.protocol.DeviceKind
 import com.aula.devicestudio.protocol.DeviceRegistry
 import com.aula.devicestudio.protocol.DriverPresetAction
 import com.aula.devicestudio.protocol.LinkRole
 import com.aula.devicestudio.protocol.OnboardConfigSnapshot
 import com.aula.devicestudio.protocol.TransferMode
+import com.aula.devicestudio.protocol.s75pro.S75ProDriver
+import com.aula.devicestudio.protocol.s75pro.S75ProProfile
+import com.aula.devicestudio.ui.components.AppHeader
+import com.aula.devicestudio.ui.components.HomeScreen
+import com.aula.devicestudio.ui.components.KeyboardShell
+import com.aula.devicestudio.ui.components.MouseShell
+import com.aula.devicestudio.ui.components.PageHeader
+import com.aula.devicestudio.ui.components.PrimaryActionButton
+import com.aula.devicestudio.ui.components.SecondaryActionButton
+import com.aula.devicestudio.ui.components.SegmentedControl
+import com.aula.devicestudio.ui.components.SettingRow
+import com.aula.devicestudio.ui.components.SettingsCard
+import com.aula.devicestudio.ui.components.Sidebar
+import com.aula.devicestudio.ui.components.StudioSelect
+import com.aula.devicestudio.ui.model.AppDestination
+import com.aula.devicestudio.ui.model.DefaultProfiles
+import com.aula.devicestudio.ui.model.KeyboardTab
+import com.aula.devicestudio.ui.model.MouseTab
+import com.aula.devicestudio.ui.model.PaintTool
+import com.aula.devicestudio.ui.theme.AulaStudioTheme
+import com.aula.devicestudio.ui.theme.StudioColors
 import com.aula.devicestudio.usb.ConsoleLogEntry
 import com.aula.devicestudio.usb.LogLevel
 import com.aula.devicestudio.usb.UsbConnectionState
-import com.aula.devicestudio.usb.UsbDeviceSummary
 import com.aula.devicestudio.usb.UsbHostManager
-import com.aula.devicestudio.usb.UsbInterfaceInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-private val StudioColorScheme = darkColorScheme(
-    primary = Color(0xFF38BDF8),
-    onPrimary = Color(0xFF082F49),
-    secondary = Color(0xFFA78BFA),
-    background = Color(0xFF090E1A),
-    surface = Color(0xFF111827),
-    surfaceVariant = Color(0xFF1E293B),
-    onBackground = Color(0xFFF1F5F9),
-    onSurface = Color(0xFFF1F5F9),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    error = Color(0xFFF87171)
-)
+import java.io.File
 
 class MainActivity : ComponentActivity() {
 
@@ -150,8 +127,8 @@ class MainActivity : ComponentActivity() {
         handleUsbIntent(intent)
 
         setContent {
-            MaterialTheme(colorScheme = StudioColorScheme) {
-                AulaDeviceStudioScreen(
+            AulaStudioTheme {
+                AulaDeviceStudioAppShell(
                     usbHostManager = usbHostManager,
                     backupManager = backupManager
                 )
@@ -185,9 +162,14 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/**
+ * Desktop / Samsung DeX First AppShell (Section 5):
+ * - Top AppHeader
+ * - Fixed Left Sidebar (Home + Devices)
+ * - Independently Scrollable Main Content (Home / Mouse 6-Tab Shell / Keyboard 7-Tab Shell / App Settings)
+ */
 @Composable
-private fun AulaDeviceStudioScreen(
+private fun AulaDeviceStudioAppShell(
     usbHostManager: UsbHostManager,
     backupManager: ConfigBackupManager
 ) {
@@ -200,55 +182,58 @@ private fun AulaDeviceStudioScreen(
     val logs by usbHostManager.logs.collectAsState()
 
     val registeredDrivers = remember { DeviceRegistry.allDrivers() }
-    var selectedDriverOverride by remember { mutableStateOf<DeviceDriver?>(null) }
-
     val connectedState = connectionState as? UsbConnectionState.Connected
-    val activeDriver: DeviceDriver = remember(connectedState, selectedDriverOverride) {
-        selectedDriverOverride
-            ?: connectedState?.device?.matchedDriver
-            ?: registeredDrivers.first()
-    }
-    val activeLinkRole: LinkRole = connectedState?.device?.linkRole ?: LinkRole.USB
-    val isConnected = connectedState != null
 
-    val presets = remember(activeDriver.profile.id) { activeDriver.getPresetActions() }
-    var selectedPreset by remember(activeDriver.profile.id) {
-        mutableStateOf<DriverPresetAction?>(presets.firstOrNull())
+    var destination by remember { mutableStateOf(AppDestination.HOME) }
+    var selectedDriver by remember {
+        mutableStateOf(
+            connectedState?.device?.matchedDriver ?: registeredDrivers.first()
+        )
     }
-    var transferMode by remember(activeDriver.profile.id) {
-        mutableStateOf(presets.firstOrNull()?.transferMode ?: TransferMode.FEATURE_REPORT)
-    }
-    var reportIdHex by remember(activeDriver.profile.id) {
-        mutableStateOf("%02X".format(presets.firstOrNull()?.reportId ?: 0))
-    }
-    var rawHexInput by remember(activeDriver.profile.id) {
-        mutableStateOf(presets.firstOrNull()?.sampleHex ?: "")
-    }
-    var presetMenuExpanded by remember { mutableStateOf(false) }
-
-    var savedBackups by remember {
-        mutableStateOf(runCatching { backupManager.listBackupFiles() }.getOrElse { emptyList() })
-    }
-    var selectedBackupFile by remember { mutableStateOf(savedBackups.firstOrNull()) }
-    var backupMenuExpanded by remember { mutableStateOf(false) }
-
-    var pendingWriteSnapshot by remember { mutableStateOf<OnboardConfigSnapshot?>(null) }
-    var showRestoreDefaultDialog by remember { mutableStateOf(false) }
-    var fullFactoryReset by remember { mutableStateOf(false) }
-    var isBusy by remember { mutableStateOf(false) }
-    var currentTab by remember { mutableStateOf(StudioTab.OVERVIEW) }
     var sidebarCollapsed by remember { mutableStateOf(false) }
+
+    // Dedicated per-kind navigation states
+    var selectedMouseTab by remember { mutableStateOf(MouseTab.OVERVIEW) }
+    var selectedKeyboardTab by remember { mutableStateOf(KeyboardTab.OVERVIEW) }
+
+    // Automatically select newly matched driver if user plugs a device in while on Home
+    LaunchedEffect(connectedState?.device?.matchedDriver?.profile?.id) {
+        val matched = connectedState?.device?.matchedDriver
+        if (matched != null) {
+            selectedDriver = matched
+        }
+    }
+
+    // Real device info cache populated by driver.readDeviceInfo()
+    var deviceInfoMap by remember { mutableStateOf<Map<String, DeviceInfoResult>>(emptyMap()) }
+
+    val profiles = remember {
+        listOf(0 to "Profile 1", 1 to "Profile 2", 2 to "Profile 3")
+    }
     var activeProfileIndex by remember { mutableStateOf(0) }
+
+    // Keyboard workspace state
     var perKeyColors by remember { mutableStateOf<Map<Int, Triple<Int, Int, Int>>>(emptyMap()) }
     var selectedKeys by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var selectedKeycode by remember { mutableStateOf<Int?>(null) }
     var activeLayer by remember { mutableStateOf("Base") }
     var paintTool by remember { mutableStateOf(PaintTool.SELECT) }
-    var primaryColor by remember { mutableStateOf(Triple(0, 229, 255)) }
+    var primaryColor by remember { mutableStateOf(Triple(255, 90, 31)) }
     var keymapBase by remember { mutableStateOf<Map<Int, S75ProProfile.KeyAction>>(emptyMap()) }
     var keymapFn by remember { mutableStateOf<Map<Int, S75ProProfile.KeyAction>>(emptyMap()) }
-    val macros by remember { mutableStateOf(DefaultProfiles.INITIAL.firstOrNull()?.macros ?: emptyList()) }
+    var macros by remember { mutableStateOf(DefaultProfiles.INITIAL.firstOrNull()?.macros ?: emptyList()) }
 
+    var pendingWriteSnapshot by remember { mutableStateOf<OnboardConfigSnapshot?>(null) }
+    var pendingExportFile by remember { mutableStateOf<File?>(null) }
+    var showRestoreDefaultDialog by remember { mutableStateOf(false) }
+    var fullFactoryReset by remember { mutableStateOf(false) }
+    var showHexConsoleDialog by remember { mutableStateOf(false) }
+    var isBusy by remember { mutableStateOf(false) }
+
+    val activeLinkRole: LinkRole = connectedState?.device?.linkRole ?: LinkRole.USB
+    val isSelectedOnline = connectedState?.device?.matchedDriver?.profile?.id == selectedDriver.profile.id
+
+    // SAF Backup Import & Export Launchers (connected to real ConfigBackupManager)
     val openBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -264,11 +249,11 @@ private fun AulaDeviceStudioScreen(
                     pendingWriteSnapshot = snap
                     usbHostManager.log(
                         LogLevel.INFO,
-                        "Đã nạp backup model=${snap.modelId}, blocks=${snap.rawBlocks.keys}"
+                        "Loaded backup snapshot model=${snap.modelId}, blocks=${snap.rawBlocks.keys}"
                     )
                 }.onFailure { err ->
-                    usbHostManager.log(LogLevel.ERROR, "Đọc file backup lỗi: ${err.message}")
-                    Toast.makeText(context, "Lỗi: ${err.message}", Toast.LENGTH_SHORT).show()
+                    usbHostManager.log(LogLevel.ERROR, "Backup load failed: ${err.message}")
+                    Toast.makeText(context, "Load error: ${err.message}", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -277,163 +262,250 @@ private fun AulaDeviceStudioScreen(
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { targetUri: Uri? ->
-        val src = selectedBackupFile
+        val src = pendingExportFile
+            ?: runCatching { backupManager.listBackupFiles().firstOrNull() }.getOrNull()
         if (targetUri != null && src != null) {
             scope.launch {
                 val res = withContext(Dispatchers.IO) {
                     runCatching { backupManager.exportFileToUri(src, targetUri) }
                 }
                 res.onSuccess {
-                    usbHostManager.log(LogLevel.INFO, "Đã export backup '${src.name}' thành công.")
-                    Toast.makeText(context, "Đã export ${src.name}", Toast.LENGTH_SHORT).show()
+                    usbHostManager.log(LogLevel.INFO, "Exported backup '${src.name}' successfully.")
+                    Toast.makeText(context, "Exported ${src.name}", Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
-                    usbHostManager.log(LogLevel.ERROR, "Export lỗi: ${err.message}")
+                    usbHostManager.log(LogLevel.ERROR, "Export failed: ${err.message}")
                 }
             }
         }
     }
 
-    val parseReportId: () -> Int = {
-        reportIdHex.trim().removePrefix("0x").removePrefix("0X").toIntOrNull(16)?.and(0xFF) ?: 0
+    val triggerExportLatest: () -> Unit = {
+        val latest = runCatching { backupManager.listBackupFiles().firstOrNull() }.getOrNull()
+        if (latest == null) {
+            Toast.makeText(context, "No saved onboard backup yet — create a backup first.", Toast.LENGTH_SHORT).show()
+        } else {
+            pendingExportFile = latest
+            exportBackupLauncher.launch(latest.name)
+        }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = "AULA Device Studio",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Active Driver: ${activeDriver.profile.brand} ${activeDriver.profile.name} (${activeDriver.profile.protocolName})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+    val triggerReadInfo: (DeviceDriver) -> Unit = { drv ->
+        if (connectedState == null) {
+            Toast.makeText(context, "Connect USB OTG device first.", Toast.LENGTH_SHORT).show()
+        } else {
+            isBusy = true
+            scope.launch {
+                try {
+                    val info = withContext(Dispatchers.IO) {
+                        drv.readDeviceInfo(usbHostManager, activeLinkRole)
+                    }
+                    deviceInfoMap = deviceInfoMap + (drv.profile.id to info)
+                    val summary = buildString {
+                        append("Info ${info.modelId} (${info.linkRole.label}): ")
+                        info.batteryPercent?.let { append("Battery=$it% ") }
+                        info.firmware?.let { append("FW=$it ") }
+                        info.notes.forEach { append("\n• $it") }
+                    }
+                    usbHostManager.log(LogLevel.INFO, summary)
+                } catch (e: Exception) {
+                    usbHostManager.log(LogLevel.ERROR, "Read info error: ${e.message}")
+                } finally {
+                    isBusy = false
+                }
+            }
+        }
+    }
+
+    val triggerQuickBackup: (DeviceDriver) -> Unit = { drv ->
+        if (connectedState == null) {
+            Toast.makeText(context, "Connect USB OTG device first.", Toast.LENGTH_SHORT).show()
+        } else {
+            isBusy = true
+            scope.launch {
+                try {
+                    val saved = withContext(Dispatchers.IO) {
+                        val snap = drv.dumpOnboardConfig(usbHostManager, activeLinkRole)
+                        backupManager.saveSnapshot(snap)
+                    }
+                    usbHostManager.log(
+                        LogLevel.INFO,
+                        "Saved onboard snapshot ${saved.jsonFile.name} (${saved.totalRawBytes}B)"
+                    )
+                    Toast.makeText(context, "Saved ${saved.jsonFile.name}", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    usbHostManager.log(LogLevel.ERROR, "Backup error: ${e.message}")
+                    Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                } finally {
+                    isBusy = false
+                }
+            }
+        }
+    }
+
+    val showNotice: (String) -> Unit = { msg ->
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = StudioColors.Background
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 1. Desktop App Header
+            AppHeader(
+                onRescanUsb = { usbHostManager.scanAndConnect() },
+                onOpenHexConsole = { showHexConsoleDialog = true },
+                onOpenSettings = {
+                    destination = if (destination == AppDestination.APP_SETTINGS) {
+                        AppDestination.HOME
+                    } else {
+                        AppDestination.APP_SETTINGS
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
-                actions = {
-                    IconButton(onClick = { usbHostManager.scanAndConnect() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Quét lại USB")
-                    }
-                }
+                isSettingsActive = destination == AppDestination.APP_SETTINGS,
+                logCount = logs.size,
+                isBusy = isBusy
             )
-        }
-    ) { innerPadding ->
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(12.dp)
-        ) {
-            // Sidebar navigation
-            Sidebar(
-                currentTab = currentTab,
-                onTabSelected = { currentTab = it },
-                collapsed = sidebarCollapsed,
-                onToggleCollapse = { sidebarCollapsed = !sidebarCollapsed },
-                activeDriver = activeDriver,
-                connectionState = connectionState,
-                discoveredDevices = discoveredDevices,
-                onScanAndConnect = { usbHostManager.scanAndConnect() },
-                onDisconnect = { usbHostManager.disconnect() }
-            )
-            // Main content area
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .padding(start = 8.dp)
-            ) {
-                // Top Action Bar (DeX Top Bar)
-                TopActionBar(
-                    activeProfileIndex = activeProfileIndex,
-                    onSelectProfile = { activeProfileIndex = it },
-                    onQuickBackup = {
-                        if (!isConnected) {
-                            Toast.makeText(context, "Chưa kết nối thiết bị USB", Toast.LENGTH_SHORT).show()
-                            return@TopActionBar
+
+            // 2. Main Desktop Shell: Fixed Left Sidebar + Independent Main Content
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Sidebar(
+                    destination = destination,
+                    selectedDriverId = selectedDriver.profile.id,
+                    drivers = registeredDrivers,
+                    connectionState = connectionState,
+                    discoveredDevices = discoveredDevices,
+                    deviceInfoMap = deviceInfoMap,
+                    collapsed = sidebarCollapsed,
+                    onToggleCollapse = { sidebarCollapsed = !sidebarCollapsed },
+                    onSelectHome = { destination = AppDestination.HOME },
+                    onSelectDevice = { drv ->
+                        selectedDriver = drv
+                        destination = AppDestination.DEVICE
+                        // If a matching physical USB device is plugged in but unclaimed, claim it
+                        val matchingUsb = discoveredDevices.firstOrNull {
+                            it.matchedDriver?.profile?.id == drv.profile.id
                         }
-                        isBusy = true
-                        scope.launch {
-                            try {
-                                val saved = withContext(Dispatchers.IO) {
-                                    val snap = activeDriver.dumpOnboardConfig(usbHostManager, activeLinkRole)
-                                    backupManager.saveSnapshot(snap)
-                                }
-                                savedBackups = backupManager.listBackupFiles()
-                                selectedBackupFile = saved.jsonFile
-                                usbHostManager.log(LogLevel.INFO, "Đã sao lưu nhanh: ${saved.jsonFile.name}")
-                                Toast.makeText(context, "Đã lưu ${saved.jsonFile.name}", Toast.LENGTH_SHORT).show()
-                            } catch (e: Exception) {
-                                usbHostManager.log(LogLevel.ERROR, "Lỗi sao lưu nhanh: ${e.message}")
-                                Toast.makeText(context, "Lỗi: ${e.message}", Toast.LENGTH_SHORT).show()
-                            } finally {
-                                isBusy = false
-                            }
+                        if (matchingUsb != null && connectedState?.device?.device?.deviceId != matchingUsb.device.deviceId) {
+                            usbHostManager.connectToDevice(matchingUsb.device)
                         }
                     },
-                    onRestoreDefaults = { showRestoreDefaultDialog = true },
-                    onApplyToDevice = {
-                        if (!isConnected) {
-                            Toast.makeText(context, "Chưa kết nối thiết bị USB", Toast.LENGTH_SHORT).show()
-                            return@TopActionBar
-                        }
-                        isBusy = true
-                        scope.launch {
-                            try {
-                                withContext(Dispatchers.IO) {
-                                    val s75 = activeDriver as? com.aula.devicestudio.protocol.s75pro.S75ProDriver
-                                    if (s75 != null) {
-                                        if (perKeyColors.isNotEmpty()) {
-                                            s75.applyPerKeyColors(usbHostManager, activeLinkRole, perKeyColors)
-                                        }
-                                        if (keymapBase.isNotEmpty()) {
-                                            s75.applyKeymap(usbHostManager, activeLinkRole, isFnLayer = false, actions = keymapBase)
-                                        }
-                                        if (keymapFn.isNotEmpty()) {
-                                            s75.applyKeymap(usbHostManager, activeLinkRole, isFnLayer = true, actions = keymapFn)
-                                        }
-                                        usbHostManager.log(LogLevel.INFO, "Đã áp dụng toàn bộ cấu hình Profile ${activeProfileIndex + 1} xuống bàn phím.")
-                                    }
-                                }
-                                Toast.makeText(context, "Đã áp dụng vào bàn phím", Toast.LENGTH_SHORT).show()
-                            } catch (e: Exception) {
-                                usbHostManager.log(LogLevel.ERROR, "Lỗi áp dụng: ${e.message}")
-                            } finally {
-                                isBusy = false
-                            }
-                        }
-                    },
-                    onToggleHexConsole = {
-                        currentTab = if (currentTab == StudioTab.HEX_CONSOLE) StudioTab.OVERVIEW else StudioTab.HEX_CONSOLE
-                    },
-                    isConsoleOpen = currentTab == StudioTab.HEX_CONSOLE,
-                    consoleLogCount = logs.size,
-                    isBusy = isBusy,
-                    isConnected = isConnected
+                    onRescanUsb = { usbHostManager.scanAndConnect() }
                 )
 
-                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(StudioColors.Background)
+                ) {
+                    when (destination) {
+                        AppDestination.HOME -> HomeScreen(
+                            drivers = registeredDrivers,
+                            connectionState = connectionState,
+                            discoveredDevices = discoveredDevices,
+                            deviceInfoMap = deviceInfoMap,
+                            activeProfileIndex = activeProfileIndex,
+                            profiles = profiles,
+                            onSelectProfile = { activeProfileIndex = it },
+                            onConfigureDevice = { drv ->
+                                selectedDriver = drv
+                                destination = AppDestination.DEVICE
+                            },
+                            onRescanUsb = { usbHostManager.scanAndConnect() },
+                            onConnectSpecificUsb = { dev -> usbHostManager.connectToDevice(dev) },
+                            onDisconnectUsb = { usbHostManager.disconnect() }
+                        )
 
-                BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    val isWide = maxWidth >= 840.dp
-                    when (currentTab) {
-                        StudioTab.OVERVIEW -> {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                KeyboardView(
+                        AppDestination.DEVICE -> {
+                            if (selectedDriver.profile.kind == DeviceKind.MOUSE) {
+                                MouseShell(
+                                    driver = selectedDriver,
+                                    connectionState = connectionState,
+                                    deviceInfo = deviceInfoMap[selectedDriver.profile.id],
+                                    selectedTab = selectedMouseTab,
+                                    onSelectTab = { selectedMouseTab = it },
+                                    activeProfileIndex = activeProfileIndex,
+                                    profiles = profiles,
+                                    onSelectProfile = { activeProfileIndex = it },
+                                    onImportJson = {
+                                        openBackupLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
+                                    },
+                                    onExportJson = triggerExportLatest,
+                                    onReadDeviceInfo = { triggerReadInfo(selectedDriver) },
+                                    onDumpSnapshot = { triggerQuickBackup(selectedDriver) },
+                                    onSelectUsbInterface = { idx -> usbHostManager.selectInterface(idx) },
+                                    onOpenHexConsole = { showHexConsoleDialog = true },
+                                    onPlaceholderNotice = showNotice,
+                                    macros = macros,
+                                    onUpdateMacros = { macros = it },
+                                    isBusy = isBusy
+                                )
+                            } else {
+                                KeyboardShell(
+                                    driver = selectedDriver,
+                                    scope = scope,
+                                    usbHostManager = usbHostManager,
+                                    backupManager = backupManager,
+                                    connectionState = connectionState,
+                                    deviceInfo = deviceInfoMap[selectedDriver.profile.id],
+                                    selectedTab = selectedKeyboardTab,
+                                    onSelectTab = { selectedKeyboardTab = it },
+                                    activeProfileIndex = activeProfileIndex,
+                                    profiles = profiles,
+                                    onSelectProfile = { activeProfileIndex = it },
+                                    onImportJson = {
+                                        openBackupLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
+                                    },
+                                    onExportJson = triggerExportLatest,
+                                    onExportBackupFile = { file ->
+                                        pendingExportFile = file
+                                        exportBackupLauncher.launch(file.name)
+                                    },
+                                    onQuickBackup = { triggerQuickBackup(selectedDriver) },
+                                    onApplyToDevice = {
+                                        if (!isSelectedOnline) {
+                                            showNotice("Connect keyboard via USB OTG first.")
+                                        } else {
+                                            isBusy = true
+                                            scope.launch {
+                                                try {
+                                                    withContext(Dispatchers.IO) {
+                                                        val s75 = selectedDriver as? S75ProDriver
+                                                        if (s75 != null) {
+                                                            if (perKeyColors.isNotEmpty()) {
+                                                                s75.applyPerKeyColors(usbHostManager, activeLinkRole, perKeyColors)
+                                                            }
+                                                            if (keymapBase.isNotEmpty()) {
+                                                                s75.applyKeymap(usbHostManager, activeLinkRole, isFnLayer = false, actions = keymapBase)
+                                                            }
+                                                            if (keymapFn.isNotEmpty()) {
+                                                                s75.applyKeymap(usbHostManager, activeLinkRole, isFnLayer = true, actions = keymapFn)
+                                                            }
+                                                            usbHostManager.log(
+                                                                LogLevel.INFO,
+                                                                "Applied Profile ${activeProfileIndex + 1} changes to keyboard."
+                                                            )
+                                                        }
+                                                    }
+                                                    showNotice("Applied changes to keyboard")
+                                                } catch (e: Exception) {
+                                                    usbHostManager.log(LogLevel.ERROR, "Apply error: ${e.message}")
+                                                } finally {
+                                                    isBusy = false
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onReadDeviceInfo = { triggerReadInfo(selectedDriver) },
+                                    onRestoreDefaultsRequested = { showRestoreDefaultDialog = true },
+                                    onSelectUsbInterface = { idx -> usbHostManager.selectInterface(idx) },
+                                    onOpenHexConsole = { showHexConsoleDialog = true },
+                                    onPlaceholderNotice = showNotice,
                                     perKeyColors = perKeyColors,
+                                    onUpdatePerKeyColors = { perKeyColors = it },
                                     selectedKeys = selectedKeys,
+                                    selectedKeycode = selectedKeycode,
                                     onKeyClick = { code, isMulti ->
                                         selectedKeycode = code
                                         selectedKeys = if (isMulti) {
@@ -446,7 +518,7 @@ private fun AulaDeviceStudioScreen(
                                         when (paintTool) {
                                             PaintTool.BRUSH -> perKeyColors = perKeyColors + (code to primaryColor)
                                             PaintTool.FILL_ALL -> {
-                                                val all = com.aula.devicestudio.protocol.s75pro.S75ProProfile.LAYOUT.map { it.code }
+                                                val all = S75ProProfile.LAYOUT.map { it.code }
                                                 perKeyColors = all.associateWith { primaryColor }
                                             }
                                             PaintTool.ERASER -> perKeyColors = perKeyColors - code
@@ -458,529 +530,59 @@ private fun AulaDeviceStudioScreen(
                                     },
                                     onKeyRightClick = { code -> selectedKeycode = code },
                                     activeLayer = activeLayer,
+                                    onSelectLayer = { activeLayer = it },
                                     paintTool = paintTool,
                                     onSelectPaintTool = { paintTool = it },
-                                    primaryColor = primaryColor
-                                )
-
-                                // Device Status and Quick Actions Card
-                                Card(
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = "Thông tin thiết bị (${activeDriver.profile.name})",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            Button(
-                                                onClick = {
-                                                    isBusy = true
-                                                    scope.launch {
-                                                        try {
-                                                            val info = withContext(Dispatchers.IO) {
-                                                                activeDriver.readDeviceInfo(usbHostManager, activeLinkRole)
-                                                            }
-                                                            val summary = buildString {
-                                                                append("Thông tin ${info.modelId} (${info.linkRole.label}): ")
-                                                                info.batteryPercent?.let { append("Pin=$it% ") }
-                                                                info.firmware?.let { append("FW=$it ") }
-                                                                info.notes.forEach { append("\n• $it") }
-                                                            }
-                                                            usbHostManager.log(LogLevel.INFO, summary)
-                                                        } catch (e: Exception) {
-                                                            usbHostManager.log(LogLevel.ERROR, "Lỗi đọc thông tin: ${e.message}")
-                                                        } finally {
-                                                            isBusy = false
-                                                        }
-                                                    }
-                                                },
-                                                enabled = isConnected && !isBusy
-                                            ) {
-                                                Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(Modifier.width(6.dp))
-                                                Text("Đọc thông tin", fontSize = 12.sp)
-                                            }
+                                    primaryColor = primaryColor,
+                                    onSelectPrimaryColor = { primaryColor = it },
+                                    keymapBase = keymapBase,
+                                    keymapFn = keymapFn,
+                                    onAssignKeyAction = { code, action ->
+                                        if (activeLayer == "Fn") {
+                                            keymapFn = keymapFn + (code to action)
+                                        } else {
+                                            keymapBase = keymapBase + (code to action)
                                         }
-
-                                        Text(
-                                            text = "Giao thức: ${activeDriver.profile.protocolName} • Kết nối: ${activeLinkRole.label} • VID/PID: ${activeDriver.profile.usbIds.firstOrNull()?.vidHex ?: "0x0C45"}:${activeDriver.profile.usbIds.firstOrNull()?.pidHex ?: "0x800A"}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-
-                                RegisteredDevicesCard(
-                                    drivers = registeredDrivers,
-                                    activeDriver = activeDriver,
-                                    onSelectDriver = { driver: DeviceDriver ->
-                                        selectedDriverOverride = driver
-                                        usbHostManager.log(
-                                            LogLevel.INFO,
-                                            "Đã chọn driver thủ công: ${driver.profile.brand} ${driver.profile.name} (${driver.profile.protocolName})"
-                                        )
-                                    }
-                                )
-                            }
-                        }
-
-                        StudioTab.LIGHTING -> {
-                            if (isWide) {
-                                Row(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1.3f)
-                                            .verticalScroll(rememberScrollState())
-                                    ) {
-                                        KeyboardView(
-                                            perKeyColors = perKeyColors,
-                                            selectedKeys = selectedKeys,
-                                            onKeyClick = { code, isMulti ->
-                                                selectedKeycode = code
-                                                selectedKeys = if (isMulti) {
-                                                    if (selectedKeys.contains(code)) selectedKeys - code else selectedKeys + code
-                                                } else {
-                                                    setOf(code)
-                                                }
-                                            },
-                                            onKeyPaint = { code ->
-                                                when (paintTool) {
-                                                    PaintTool.BRUSH -> perKeyColors = perKeyColors + (code to primaryColor)
-                                                    PaintTool.FILL_ALL -> {
-                                                        val all = com.aula.devicestudio.protocol.s75pro.S75ProProfile.LAYOUT.map { it.code }
-                                                        perKeyColors = all.associateWith { primaryColor }
-                                                    }
-                                                    PaintTool.ERASER -> perKeyColors = perKeyColors - code
-                                                    PaintTool.SELECT -> {
-                                                        selectedKeycode = code
-                                                        selectedKeys = setOf(code)
-                                                    }
-                                                }
-                                            },
-                                            onKeyRightClick = { code -> selectedKeycode = code },
-                                            activeLayer = activeLayer,
-                                            paintTool = paintTool,
-                                            onSelectPaintTool = { paintTool = it },
-                                            primaryColor = primaryColor
-                                        )
-                                    }
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .verticalScroll(rememberScrollState())
-                                    ) {
-                                        LightingPanel(
-                                            driver = activeDriver,
-                                            scope = scope,
-                                            usbHostManager = usbHostManager,
-                                            linkRole = activeLinkRole,
-                                            perKeyColors = perKeyColors,
-                                            onUpdatePerKeyColors = { perKeyColors = it },
-                                            primaryColor = primaryColor,
-                                            onSelectPrimaryColor = { primaryColor = it },
-                                            paintTool = paintTool,
-                                            onSelectPaintTool = { paintTool = it },
-                                            isBusy = isBusy,
-                                            onSetBusy = { isBusy = it }
-                                        )
-                                    }
-                                }
-                            } else {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .verticalScroll(rememberScrollState()),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    KeyboardView(
-                                        perKeyColors = perKeyColors,
-                                        selectedKeys = selectedKeys,
-                                        onKeyClick = { code, isMulti ->
-                                            selectedKeycode = code
-                                            selectedKeys = if (isMulti) {
-                                                if (selectedKeys.contains(code)) selectedKeys - code else selectedKeys + code
-                                            } else {
-                                                setOf(code)
-                                            }
-                                        },
-                                        onKeyPaint = { code ->
-                                            when (paintTool) {
-                                                PaintTool.BRUSH -> perKeyColors = perKeyColors + (code to primaryColor)
-                                                PaintTool.FILL_ALL -> {
-                                                    val all = com.aula.devicestudio.protocol.s75pro.S75ProProfile.LAYOUT.map { it.code }
-                                                    perKeyColors = all.associateWith { primaryColor }
-                                                }
-                                                PaintTool.ERASER -> perKeyColors = perKeyColors - code
-                                                PaintTool.SELECT -> {
-                                                    selectedKeycode = code
-                                                    selectedKeys = setOf(code)
-                                                }
-                                            }
-                                        },
-                                        onKeyRightClick = { code -> selectedKeycode = code },
-                                        activeLayer = activeLayer,
-                                        paintTool = paintTool,
-                                        onSelectPaintTool = { paintTool = it },
-                                        primaryColor = primaryColor
-                                    )
-                                    LightingPanel(
-                                        driver = activeDriver,
-                                        scope = scope,
-                                        usbHostManager = usbHostManager,
-                                        linkRole = activeLinkRole,
-                                        perKeyColors = perKeyColors,
-                                        onUpdatePerKeyColors = { perKeyColors = it },
-                                        primaryColor = primaryColor,
-                                        onSelectPrimaryColor = { primaryColor = it },
-                                        paintTool = paintTool,
-                                        onSelectPaintTool = { paintTool = it },
-                                        isBusy = isBusy,
-                                        onSetBusy = { isBusy = it }
-                                    )
-                                }
-                            }
-                        }
-
-                        StudioTab.KEYS_MACRO -> {
-                            if (isWide) {
-                                Row(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1.3f)
-                                            .verticalScroll(rememberScrollState())
-                                    ) {
-                                        KeyboardView(
-                                            perKeyColors = perKeyColors,
-                                            selectedKeys = selectedKeys,
-                                            onKeyClick = { code, isMulti ->
-                                                selectedKeycode = code
-                                                selectedKeys = if (isMulti) {
-                                                    if (selectedKeys.contains(code)) selectedKeys - code else selectedKeys + code
-                                                } else {
-                                                    setOf(code)
-                                                }
-                                            },
-                                            onKeyPaint = { code ->
-                                                selectedKeycode = code
-                                                selectedKeys = setOf(code)
-                                            },
-                                            onKeyRightClick = { code -> selectedKeycode = code },
-                                            activeLayer = activeLayer,
-                                            paintTool = paintTool,
-                                            onSelectPaintTool = { paintTool = it },
-                                            primaryColor = primaryColor
-                                        )
-                                    }
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .verticalScroll(rememberScrollState())
-                                    ) {
-                                        KeysMacroPanel(
-                                            driver = activeDriver,
-                                            scope = scope,
-                                            usbHostManager = usbHostManager,
-                                            linkRole = activeLinkRole,
-                                            selectedKeycode = selectedKeycode,
-                                            activeLayer = activeLayer,
-                                            onSelectLayer = { activeLayer = it },
-                                            keymapActions = if (activeLayer == "Fn") keymapFn else keymapBase,
-                                            onAssignKeyAction = { code, action ->
-                                                if (activeLayer == "Fn") {
-                                                    keymapFn = keymapFn + (code to action)
-                                                } else {
-                                                    keymapBase = keymapBase + (code to action)
-                                                }
-                                            },
-                                            macros = macros,
-                                            isBusy = isBusy,
-                                            onSetBusy = { isBusy = it }
-                                        )
-                                    }
-                                }
-                            } else {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .verticalScroll(rememberScrollState()),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    KeyboardView(
-                                        perKeyColors = perKeyColors,
-                                        selectedKeys = selectedKeys,
-                                        onKeyClick = { code, isMulti ->
-                                            selectedKeycode = code
-                                            selectedKeys = if (isMulti) {
-                                                if (selectedKeys.contains(code)) selectedKeys - code else selectedKeys + code
-                                            } else {
-                                                setOf(code)
-                                            }
-                                        },
-                                        onKeyPaint = { code ->
-                                            selectedKeycode = code
-                                            selectedKeys = setOf(code)
-                                        },
-                                        onKeyRightClick = { code -> selectedKeycode = code },
-                                        activeLayer = activeLayer,
-                                        paintTool = paintTool,
-                                        onSelectPaintTool = { paintTool = it },
-                                        primaryColor = primaryColor
-                                    )
-                                    KeysMacroPanel(
-                                        driver = activeDriver,
-                                        scope = scope,
-                                        usbHostManager = usbHostManager,
-                                        linkRole = activeLinkRole,
-                                        selectedKeycode = selectedKeycode,
-                                        activeLayer = activeLayer,
-                                        onSelectLayer = { activeLayer = it },
-                                        keymapActions = if (activeLayer == "Fn") keymapFn else keymapBase,
-                                        onAssignKeyAction = { code, action ->
-                                            if (activeLayer == "Fn") {
-                                                keymapFn = keymapFn + (code to action)
-                                            } else {
-                                                keymapBase = keymapBase + (code to action)
-                                            }
-                                        },
-                                        macros = macros,
-                                        isBusy = isBusy,
-                                        onSetBusy = { isBusy = it }
-                                    )
-                                }
-                            }
-                        }
-
-                        StudioTab.SCREEN -> {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                ScreenPanel(
-                                    driver = activeDriver,
-                                    scope = scope,
-                                    usbHostManager = usbHostManager,
-                                    linkRole = activeLinkRole,
+                                    },
+                                    onResetCurrentLayer = {
+                                        if (activeLayer == "Fn") keymapFn = emptyMap() else keymapBase = emptyMap()
+                                    },
+                                    macros = macros,
+                                    onUpdateMacros = { macros = it },
                                     isBusy = isBusy,
                                     onSetBusy = { isBusy = it }
                                 )
                             }
                         }
 
-                        StudioTab.SETTINGS_BACKUP -> {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                SettingsBackupPanel(
-                                    backupManager = backupManager,
-                                    usbHostManager = usbHostManager,
-                                    scope = scope,
-                                    activeDriver = activeDriver,
-                                    linkRole = activeLinkRole,
-                                    isBusy = isBusy,
-                                    onSetBusy = { isBusy = it },
-                                    onOpenBackupFile = {
-                                        openBackupLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
-                                    },
-                                    onExportBackupFile = { file ->
-                                        exportBackupLauncher.launch(file.name)
-                                    },
-                                    onRestoreDefaultsRequested = {
-                                        showRestoreDefaultDialog = true
-                                    }
-                                )
-                            }
-                        }
-
-                        StudioTab.HEX_CONSOLE -> {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                // Raw Hex Test & Packet Debugger card
-                                Card(
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Text(
-                                            text = "Raw Hex Test & Packet Debugger",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            TransferMode.entries.forEach { mode ->
-                                                FilterChip(
-                                                    selected = transferMode == mode,
-                                                    onClick = { transferMode = mode },
-                                                    label = { Text(mode.label, fontSize = 12.sp) }
-                                                )
-                                            }
-                                        }
-
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Box(modifier = Modifier.weight(2f)) {
-                                                OutlinedButton(
-                                                    onClick = { presetMenuExpanded = true },
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) {
-                                                    Text(
-                                                        text = "Preset: ${selectedPreset?.title ?: "Tùy chỉnh"}",
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        fontSize = 12.sp
-                                                    )
-                                                }
-                                                DropdownMenu(
-                                                    expanded = presetMenuExpanded,
-                                                    onDismissRequest = { presetMenuExpanded = false }
-                                                ) {
-                                                    presets.forEach { preset ->
-                                                        DropdownMenuItem(
-                                                            text = {
-                                                                Column {
-                                                                    Text(preset.title, fontWeight = FontWeight.Medium)
-                                                                    Text(
-                                                                        preset.description,
-                                                                        style = MaterialTheme.typography.bodySmall,
-                                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                                    )
-                                                                }
-                                                            },
-                                                            onClick = {
-                                                                selectedPreset = preset
-                                                                transferMode = preset.transferMode
-                                                                reportIdHex = "%02X".format(preset.reportId)
-                                                                rawHexInput = preset.sampleHex
-                                                                presetMenuExpanded = false
-                                                            }
-                                                        )
-                                                    }
-                                                }
-                                            }
-
-                                            OutlinedTextField(
-                                                value = reportIdHex,
-                                                onValueChange = { if (it.length <= 4) reportIdHex = it.uppercase() },
-                                                label = { Text("rId") },
-                                                prefix = { Text("0x") },
-                                                singleLine = true,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-
-                                        OutlinedTextField(
-                                            value = rawHexInput,
-                                            onValueChange = { rawHexInput = it },
-                                            label = { Text("Raw Hex TX") },
-                                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                            minLines = 3,
-                                            maxLines = 5,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-
-                                        Button(
-                                            onClick = {
-                                                val packet = runCatching {
-                                                    val raw = UsbHostManager.parseHexString(rawHexInput)
-                                                    val targetSize = if (transferMode == TransferMode.FEATURE_REPORT && raw.size < 64) 64 else raw.size
-                                                    if (raw.size == targetSize) raw else raw.copyOf(targetSize)
-                                                }.getOrElse { err ->
-                                                    usbHostManager.log(LogLevel.ERROR, "Lỗi Hex: ${err.message}")
-                                                    Toast.makeText(context, err.message, Toast.LENGTH_SHORT).show()
-                                                    return@Button
-                                                }
-                                                val rId = parseReportId()
-                                                isBusy = true
-                                                scope.launch {
-                                                    try {
-                                                        withContext(Dispatchers.IO) {
-                                                            val txDecoded = activeDriver.parsePacket(packet, isRx = false)
-                                                            usbHostManager.log(LogLevel.INFO, "Decode TX: ${txDecoded.summary} ${txDecoded.fields}")
-                                                            val rx = usbHostManager.sendAndReceive(transferMode, rId, packet)
-                                                            if (rx != null) {
-                                                                val rxDecoded = activeDriver.parsePacket(rx, isRx = true)
-                                                                usbHostManager.log(LogLevel.INFO, "Decode RX: ${rxDecoded.summary} ${rxDecoded.fields}")
-                                                            }
-                                                        }
-                                                    } catch (e: Exception) {
-                                                        usbHostManager.log(LogLevel.ERROR, "Lỗi gửi test: ${e.message}")
-                                                    } finally {
-                                                        isBusy = false
-                                                    }
-                                                }
-                                            },
-                                            enabled = isConnected && !isBusy,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(8.dp))
-                                            Text("Gửi Raw Hex Test")
-                                        }
-                                    }
-                                }
-
-                                HexConsoleCard(
-                                    logs = logs,
-                                    onCopyLog = {
-                                        clipboard.setText(AnnotatedString(usbHostManager.formatLogsForClipboard()))
-                                        Toast.makeText(context, "Đã copy ${logs.size} dòng log", Toast.LENGTH_SHORT).show()
-                                    },
-                                    onClearLog = { usbHostManager.clearLogs() }
-                                )
-                            }
-                        }
+                        AppDestination.APP_SETTINGS -> AppSettingsWorkspace(
+                            drivers = registeredDrivers,
+                            logCount = logs.size,
+                            onOpenHexConsole = { showHexConsoleDialog = true },
+                            onClearLogs = { usbHostManager.clearLogs() }
+                        )
                     }
                 }
             }
+        }
     }
 
+    // Snapshot Flash Confirmation Dialog
     pendingWriteSnapshot?.let { snap ->
         AlertDialog(
             onDismissRequest = { pendingWriteSnapshot = null },
-            title = { Text("Xác nhận ghi cấu hình") },
+            containerColor = StudioColors.Panel,
+            title = { Text("Confirm Onboard Snapshot Flash", color = StudioColors.TextPrimary) },
             text = {
                 Text(
-                    "Ghi cấu hình từ snapshot '${snap.modelId}' (${snap.rawBlocks.keys.joinToString()}) " +
-                        "xuống thiết bị qua driver ${activeDriver.profile.name} (${activeLinkRole.label})?"
+                    "Write configuration snapshot '${snap.modelId}' (${snap.rawBlocks.keys.joinToString()}) " +
+                        "to ${selectedDriver.profile.name} (${activeLinkRole.label})?",
+                    color = StudioColors.TextSecondary
                 )
             },
             confirmButton = {
-                Button(
+                PrimaryActionButton(
+                    text = "Flash Now",
                     onClick = {
                         val toWrite = snap
                         pendingWriteSnapshot = null
@@ -988,35 +590,40 @@ private fun AulaDeviceStudioScreen(
                         scope.launch {
                             try {
                                 val ok = withContext(Dispatchers.IO) {
-                                    activeDriver.writeConfig(usbHostManager, activeLinkRole, toWrite)
+                                    selectedDriver.writeConfig(usbHostManager, activeLinkRole, toWrite)
                                 }
                                 usbHostManager.log(
                                     if (ok) LogLevel.INFO else LogLevel.WARN,
-                                    if (ok) "Ghi cấu hình từ backup hoàn tất." else "Ghi cấu hình chưa thực hiện được."
+                                    if (ok) "Snapshot flash completed." else "Snapshot flash did not complete."
                                 )
                             } catch (e: Exception) {
-                                usbHostManager.log(LogLevel.ERROR, "Lỗi ghi cấu hình: ${e.message}")
+                                usbHostManager.log(LogLevel.ERROR, "Snapshot flash error: ${e.message}")
                             } finally {
                                 isBusy = false
                             }
                         }
                     }
-                ) { Text("Ghi ngay") }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { pendingWriteSnapshot = null }) { Text("Hủy") }
+                TextButton(onClick = { pendingWriteSnapshot = null }) {
+                    Text("Cancel", color = StudioColors.TextSecondary)
+                }
             }
         )
     }
 
+    // Restore Defaults / Factory Reset Dialog
     if (showRestoreDefaultDialog) {
         AlertDialog(
             onDismissRequest = { showRestoreDefaultDialog = false },
-            title = { Text("Khôi phục mặc định") },
+            containerColor = StudioColors.Panel,
+            title = { Text("Restore Device Defaults", color = StudioColors.TextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Đưa Keymap, Macro, Settings và hiệu ứng LED của ${activeDriver.profile.name} về mặc định?"
+                        "Reset onboard keymap, lighting effects, and device settings on ${selectedDriver.profile.name}?",
+                        color = StudioColors.TextSecondary
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1026,12 +633,17 @@ private fun AulaDeviceStudioScreen(
                             checked = fullFactoryReset,
                             onCheckedChange = { fullFactoryReset = it }
                         )
-                        Text("Factory Reset đầy đủ (xóa cả Per-Key RGB & Side Bar)", fontSize = 13.sp)
+                        Text(
+                            "Full Factory Reset (also clear Per-Key RGB & Side Bar)",
+                            fontSize = 13.sp,
+                            color = StudioColors.TextPrimary
+                        )
                     }
                 }
             },
             confirmButton = {
-                Button(
+                PrimaryActionButton(
+                    text = "Restore",
                     onClick = {
                         val factory = fullFactoryReset
                         showRestoreDefaultDialog = false
@@ -1039,396 +651,335 @@ private fun AulaDeviceStudioScreen(
                         scope.launch {
                             try {
                                 val ok = withContext(Dispatchers.IO) {
-                                    activeDriver.restoreDefaults(usbHostManager, activeLinkRole, factory)
+                                    selectedDriver.restoreDefaults(usbHostManager, activeLinkRole, factory)
                                 }
                                 usbHostManager.log(
                                     if (ok) LogLevel.INFO else LogLevel.WARN,
-                                    if (ok) "Đã khôi phục cấu hình mặc định (factory=$factory)." else "Khôi phục mặc định không khả dụng."
+                                    if (ok) "Restored defaults (factory=$factory)." else "Restore defaults unavailable."
                                 )
                             } catch (e: Exception) {
-                                usbHostManager.log(LogLevel.ERROR, "Lỗi khôi phục: ${e.message}")
+                                usbHostManager.log(LogLevel.ERROR, "Restore error: ${e.message}")
                             } finally {
                                 isBusy = false
                             }
                         }
                     }
-                ) { Text("Khôi phục") }
+                )
             },
             dismissButton = {
-                TextButton(onClick = { showRestoreDefaultDialog = false }) { Text("Hủy") }
+                TextButton(onClick = { showRestoreDefaultDialog = false }) {
+                    Text("Cancel", color = StudioColors.TextSecondary)
+                }
             }
         )
     }
-}
-}
 
-@Composable
-fun UsbDeviceAndInterfaceCard(
-    connectionState: UsbConnectionState,
-    discoveredDevices: List<UsbDeviceSummary>,
-    onScanAndConnect: () -> Unit,
-    onConnectSpecificDevice: (UsbDevice) -> Unit,
-    onSelectInterface: (Int) -> Unit,
-    onDisconnect: () -> Unit
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(Icons.Default.Usb, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text(
-                        text = "Thiết bị USB OTG (${discoveredDevices.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                val (badgeText, badgeColor) = when (connectionState) {
-                    is UsbConnectionState.Connected -> "Đã kết nối" to Color(0xFF22C55E)
-                    is UsbConnectionState.AwaitingPermission -> "Chờ cấp quyền" to Color(0xFFF59E0B)
-                    is UsbConnectionState.Disconnected -> "Chưa kết nối" to Color(0xFF64748B)
-                }
-                Surface(
-                    color = badgeColor.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.6f))
-                ) {
-                    Text(
-                        text = badgeText,
-                        color = badgeColor,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            if (discoveredDevices.isEmpty()) {
-                Text(
-                    text = "Chưa phát hiện thiết bị USB OTG nào. Hãy cắm AULA S75 Pro (dây USB hoặc đầu thu 2.4G) rồi bấm Quét.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    discoveredDevices.forEach { dev ->
-                        val isActiveDev = (connectionState as? UsbConnectionState.Connected)
-                            ?.device?.device?.deviceId == dev.device.deviceId
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onConnectSpecificDevice(dev.device) },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isActiveDev) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                if (isActiveDev) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-                            )
-                        ) {
-                            Column(modifier = Modifier.padding(8.dp)) {
-                                Text(
-                                    text = "${dev.productName} (${dev.manufacturerName})",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "VID: ${dev.vidHex} (${dev.vendorId}) • PID: ${dev.pidHex} (${dev.productId})",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = dev.matchedDriver?.let {
-                                        "Khớp: ${it.profile.brand} ${it.profile.name} (${dev.linkRole.label})"
-                                    } ?: "Chưa khớp model (Raw HID mode)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            val connected = connectionState as? UsbConnectionState.Connected
-            if (connected != null) {
-                Text(
-                    text = "Danh sách UsbInterface (chạm để đổi interface thủ công):",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    connected.device.interfaces.forEach { iface: UsbInterfaceInfo ->
-                        InterfaceRow(
-                            iface = iface,
-                            isSelected = iface.index == connected.activeInterfaceIndex,
-                            onClick = { onSelectInterface(iface.index) }
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(onClick = onScanAndConnect, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Default.Usb, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Quét & Kết nối USB")
-                }
-                if (connected != null) {
-                    OutlinedButton(onClick = onDisconnect) { Text("Ngắt") }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun InterfaceRow(
-    iface: UsbInterfaceInfo,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
-        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color(0xFF0B1221),
-        border = BorderStroke(
-            1.dp,
-            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+    // Raw Hex & Packet Debugger Modal (preserves 100% of Dev HID Console & Packet Decoder)
+    if (showHexConsoleDialog) {
+        HexConsoleModal(
+            activeDriver = selectedDriver,
+            usbHostManager = usbHostManager,
+            isConnected = connectedState != null,
+            isBusy = isBusy,
+            onSetBusy = { isBusy = it },
+            logs = logs,
+            onCopyLogs = {
+                clipboard.setText(AnnotatedString(usbHostManager.formatLogsForClipboard()))
+                Toast.makeText(context, "Copied ${logs.size} log lines", Toast.LENGTH_SHORT).show()
+            },
+            onClearLogs = { usbHostManager.clearLogs() },
+            onDismiss = { showHexConsoleDialog = false }
         )
-    ) {
-        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Interface #${iface.index} (id=${iface.id}) • ${iface.classLabel}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                )
-                if (isSelected) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-            Text(
-                text = "Sub=${iface.interfaceSubclass}, Proto=${iface.interfaceProtocol}" +
-                    if (iface.isLikelyConfigInterface) " • Vendor/Config" else "",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            val epSummary = if (iface.endpoints.isEmpty()) {
-                "Endpoints: Control Endpoint 0"
-            } else {
-                iface.endpoints.joinToString(" | ") { ep ->
-                    "0x%02X %s %s (%dB)".format(ep.address, ep.directionLabel, ep.typeLabel, ep.maxPacketSize)
-                }
-            }
-            Text(
-                text = epSummary,
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
     }
 }
 
 @Composable
-fun RegisteredDevicesCard(
+private fun AppSettingsWorkspace(
     drivers: List<DeviceDriver>,
-    activeDriver: DeviceDriver,
-    onSelectDriver: (DeviceDriver) -> Unit
+    logCount: Int,
+    onOpenHexConsole: () -> Unit,
+    onClearLogs: () -> Unit
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(Icons.Default.Devices, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text(
-                    text = "Thiết bị đã đăng ký (${drivers.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+        PageHeader(
+            title = "Application Settings",
+            subtitle = "Desktop / Samsung DeX environment & registered protocol modules",
+            category = "Preferences"
+        )
 
-            drivers.forEach { driver ->
-                val p = driver.profile
-                val selected = driver.profile.id == activeDriver.profile.id
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelectDriver(driver) },
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color(0xFF0B1221),
-                    border = BorderStroke(
-                        1.dp,
-                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-                    )
+        SettingsCard(title = "Interface & Display") {
+            SettingRow(label = "Theme", description = "Dark desktop peripheral theme") {
+                Text("Dark (#0B0D12)", fontSize = 13.sp, color = StudioColors.TextPrimary)
+            }
+            SettingRow(label = "Brand Accent", description = "Active navigation, focus & primary actions") {
+                Text("AULA Ember (#FF5A1F)", fontSize = 13.sp, color = StudioColors.PrimaryLight)
+            }
+            SettingRow(label = "Window Mode", description = "Optimized for Samsung DeX & external monitors") {
+                Text("Desktop Multi-Pane", fontSize = 13.sp, color = StudioColors.TextSecondary)
+            }
+        }
+
+        SettingsCard(title = "Registered Protocol Drivers (${drivers.size})") {
+            drivers.forEach { drv ->
+                val p = drv.profile
+                SettingRow(
+                    label = "${p.brand} ${p.name}",
+                    description = "${p.kind.label} · Protocol ${p.protocolName}"
                 ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${p.brand} ${p.name} (${p.kind.label})",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = if (p.verified) "Verified • ${p.protocolName}" else "Stub • ${p.protocolName}",
-                                fontSize = 11.sp,
-                                color = if (p.verified) Color(0xFF4ADE80) else Color(0xFFFBBF24)
-                            )
-                        }
-                        Text(
-                            text = p.tagline,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "USB IDs: " + p.usbIds.joinToString(" | ") {
-                                "${it.vidHex}:${it.pidHex}(${it.role.name},if=${it.preferredInterface ?: "?"})"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
+                    Text(
+                        text = if (p.verified) "Verified" else "Stub Foundation",
+                        fontSize = 12.sp,
+                        color = if (p.verified) StudioColors.AccentGreen else StudioColors.AccentAmber
+                    )
                 }
+            }
+        }
+
+        SettingsCard(title = "Diagnostics & Packet Logs ($logCount entries)") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryActionButton(text = "Open Raw Hex Console", onClick = onOpenHexConsole)
+                SecondaryActionButton(text = "Clear Logs", enabled = logCount > 0, onClick = onClearLogs)
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun HexConsoleCard(
+private fun HexConsoleModal(
+    activeDriver: DeviceDriver,
+    usbHostManager: UsbHostManager,
+    isConnected: Boolean,
+    isBusy: Boolean,
+    onSetBusy: (Boolean) -> Unit,
     logs: List<ConsoleLogEntry>,
-    onCopyLog: () -> Unit,
-    onClearLog: () -> Unit
+    onCopyLogs: () -> Unit,
+    onClearLogs: () -> Unit,
+    onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+
+    val presets = remember(activeDriver.profile.id) { activeDriver.getPresetActions() }
+    var selectedPreset by remember(activeDriver.profile.id) {
+        mutableStateOf<DriverPresetAction?>(presets.firstOrNull())
+    }
+    var transferMode by remember(activeDriver.profile.id) {
+        mutableStateOf(presets.firstOrNull()?.transferMode ?: TransferMode.FEATURE_REPORT)
+    }
+    var reportIdHex by remember(activeDriver.profile.id) {
+        mutableStateOf("%02X".format(presets.firstOrNull()?.reportId ?: 0))
+    }
+    var rawHexInput by remember(activeDriver.profile.id) {
+        mutableStateOf(presets.firstOrNull()?.sampleHex ?: "")
+    }
 
     LaunchedEffect(logs.size) {
         if (logs.isNotEmpty()) listState.animateScrollToItem(logs.lastIndex)
     }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant)
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .fillMaxHeight(0.88f),
+            color = StudioColors.Panel,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, StudioColors.BorderLight)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = "Hex Console Log (${logs.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(
-                        onClick = onCopyLog,
-                        enabled = logs.isNotEmpty(),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Copy Log", fontSize = 12.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Raw Hex Debugger & Packet Console",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = StudioColors.TextPrimary
+                        )
+                        Text(
+                            text = "Active Decoder: ${activeDriver.profile.brand} ${activeDriver.profile.name} (${activeDriver.profile.protocolName})",
+                            fontSize = 12.sp,
+                            color = StudioColors.TextSecondary
+                        )
                     }
-                    TextButton(
-                        onClick = onClearLog,
-                        enabled = logs.isNotEmpty(),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Xóa", fontSize = 12.sp)
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = StudioColors.TextSecondary)
                     }
                 }
-            }
 
-            Spacer(Modifier.height(6.dp))
+                HorizontalDivider(color = StudioColors.Border)
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(260.dp)
-                    .background(Color(0xFF040710), RoundedCornerShape(8.dp))
-                    .padding(8.dp)
-            ) {
-                if (logs.isEmpty()) {
-                    Text(
-                        text = "Chưa có log TX/RX. Hãy cắm USB OTG để theo dõi gói tin thời gian thực.",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = Color(0xFF64748B)
+                // Raw TX Builder Row
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    SegmentedControl(
+                        options = TransferMode.entries.map { it to it.label },
+                        selected = transferMode,
+                        onSelect = { transferMode = it }
                     )
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        items(logs) { entry ->
-                            val color = when (entry.level) {
-                                LogLevel.TX -> Color(0xFF38BDF8)
-                                LogLevel.RX -> Color(0xFF4ADE80)
-                                LogLevel.WARN -> Color(0xFFFBBF24)
-                                LogLevel.ERROR -> Color(0xFFF87171)
-                                LogLevel.INFO -> Color(0xFFCBD5E1)
+
+                    if (presets.isNotEmpty()) {
+                        StudioSelect(
+                            options = presets.map { it to it.title },
+                            selected = selectedPreset ?: presets.first(),
+                            onSelect = { preset ->
+                                selectedPreset = preset
+                                transferMode = preset.transferMode
+                                reportIdHex = "%02X".format(preset.reportId)
+                                rawHexInput = preset.sampleHex
+                            },
+                            minWidth = 220.dp
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = reportIdHex,
+                        onValueChange = { if (it.length <= 4) reportIdHex = it.uppercase() },
+                        label = { Text("rId (hex)") },
+                        singleLine = true,
+                        modifier = Modifier.width(110.dp)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = rawHexInput,
+                        onValueChange = { rawHexInput = it },
+                        label = { Text("Raw Hex Payload") },
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        minLines = 2,
+                        maxLines = 3,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PrimaryActionButton(
+                        text = "Send TX",
+                        icon = Icons.Default.Send,
+                        enabled = isConnected && !isBusy,
+                        onClick = {
+                            val packet = runCatching {
+                                val raw = UsbHostManager.parseHexString(rawHexInput)
+                                val targetSize = if (transferMode == TransferMode.FEATURE_REPORT && raw.size < 64) 64 else raw.size
+                                if (raw.size == targetSize) raw else raw.copyOf(targetSize)
+                            }.getOrElse { err ->
+                                usbHostManager.log(LogLevel.ERROR, "Invalid Hex: ${err.message}")
+                                Toast.makeText(context, err.message, Toast.LENGTH_SHORT).show()
+                                return@PrimaryActionButton
                             }
-                            Text(
-                                text = "[${entry.timestamp}] [${entry.level.name}] ${entry.message}",
-                                color = color,
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.horizontalScroll(rememberScrollState())
-                            )
+                            val rId = reportIdHex.trim().removePrefix("0x").removePrefix("0X").toIntOrNull(16)?.and(0xFF) ?: 0
+                            onSetBusy(true)
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        val txDecoded = activeDriver.parsePacket(packet, isRx = false)
+                                        usbHostManager.log(LogLevel.INFO, "Decode TX: ${txDecoded.summary} ${txDecoded.fields}")
+                                        val rx = usbHostManager.sendAndReceive(transferMode, rId, packet)
+                                        if (rx != null) {
+                                            val rxDecoded = activeDriver.parsePacket(rx, isRx = true)
+                                            usbHostManager.log(LogLevel.INFO, "Decode RX: ${rxDecoded.summary} ${rxDecoded.fields}")
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    usbHostManager.log(LogLevel.ERROR, "TX error: ${e.message}")
+                                } finally {
+                                    onSetBusy(false)
+                                }
+                            }
+                        }
+                    )
+                }
+
+                // Live Log Toolbar + Output Area
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "LIVE PACKET STREAM (${logs.size})",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp,
+                        color = StudioColors.TextMuted
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SecondaryActionButton(
+                            text = "Copy",
+                            icon = Icons.Default.ContentCopy,
+                            enabled = logs.isNotEmpty(),
+                            onClick = onCopyLogs
+                        )
+                        SecondaryActionButton(
+                            text = "Clear",
+                            icon = Icons.Default.Clear,
+                            enabled = logs.isNotEmpty(),
+                            onClick = onClearLogs
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(StudioColors.ConsoleBg, RoundedCornerShape(8.dp))
+                        .padding(10.dp)
+                ) {
+                    if (logs.isEmpty()) {
+                        Text(
+                            text = "No TX/RX packets recorded yet.",
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = StudioColors.TextMuted
+                        )
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(logs) { entry ->
+                                val color = when (entry.level) {
+                                    LogLevel.TX -> StudioColors.PrimaryLight
+                                    LogLevel.RX -> StudioColors.AccentGreen
+                                    LogLevel.WARN -> StudioColors.AccentAmber
+                                    LogLevel.ERROR -> StudioColors.AccentRed
+                                    LogLevel.INFO -> StudioColors.TextSecondary
+                                }
+                                Text(
+                                    text = "[${entry.timestamp}] [${entry.level.name}] ${entry.message}",
+                                    color = color,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                                )
+                            }
                         }
                     }
                 }
