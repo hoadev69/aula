@@ -286,6 +286,7 @@ class AppStrings {
     lateinit var lightRainbowDesc: String
     lateinit var lightActiveSwatchLabel: String
     lateinit var lightCustomRgbLabel: String
+    lateinit var lightPerKeyActiveNotice: String
     lateinit var lightApplyEffectBtn: String
     lateinit var lightSideBarTitle: String
     lateinit var lightSideBarSubtitle: String
@@ -810,6 +811,7 @@ val EnStrings = AppStrings().apply {
     lightRainbowDesc = "Override static RGB color with spectrum cycling"
     lightActiveSwatchLabel = "Active Color Swatch"
     lightCustomRgbLabel = "Custom RGB"
+    lightPerKeyActiveNotice = "Per-Key RGB (0x80) active on device — changing an effect switches back"
     lightApplyEffectBtn = "Apply Effect to Keyboard"
     lightSideBarTitle = "Side Light Bar"
     lightSideBarSubtitle = "Independent chassis accent bar mode"
@@ -1241,6 +1243,7 @@ val ViStrings = AppStrings().apply {
     lightRainbowDesc = "Chuyển đổi quang phổ đa sắc thay cho màu đơn tĩnh"
     lightActiveSwatchLabel = "Màu đang chọn"
     lightCustomRgbLabel = "Tùy chỉnh RGB"
+    lightPerKeyActiveNotice = "Đang chạy RGB từng phím (0x80) — chỉnh hiệu ứng sẽ chuyển lại chế độ hiệu ứng"
     lightApplyEffectBtn = "Áp dụng hiệu ứng xuống bàn phím"
     lightSideBarTitle = "Thanh LED viền cạnh"
     lightSideBarSubtitle = "Chế độ đèn trang trí hai bên khung phím"

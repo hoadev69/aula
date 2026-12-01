@@ -37,19 +37,17 @@ import androidx.compose.ui.unit.sp
 import com.aula.devicestudio.protocol.DeviceDriver
 import com.aula.devicestudio.protocol.DeviceFeature
 import com.aula.devicestudio.protocol.KbLightingConfig
+import com.aula.devicestudio.protocol.KbPerKeyConfig
 import com.aula.devicestudio.protocol.LinkRole
 import com.aula.devicestudio.protocol.LiveApplyEngine
-import com.aula.devicestudio.protocol.s75pro.S75ProDriver
+import com.aula.devicestudio.protocol.LiveApplyStatus
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
 import com.aula.devicestudio.ui.i18n.I18n
+import com.aula.devicestudio.ui.model.LightingEffectDraft
 import com.aula.devicestudio.ui.model.PaintTool
 import com.aula.devicestudio.ui.theme.StudioColors
-import com.aula.devicestudio.usb.LogLevel
 import com.aula.devicestudio.usb.UsbHostManager
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 // Exact PRESET_COLORS from ref-aulatoolkit/src/renderer/src/components/ui.tsx
@@ -80,6 +78,9 @@ fun LightingPanel(
     isOnline: Boolean,
     linkRole: LinkRole,
     perKeyColors: Map<Int, Triple<Int, Int, Int>>,
+    lightingDraft: LightingEffectDraft,
+    onUpdateLightingDraft: (LightingEffectDraft) -> Unit,
+    activeHardwareLightingMode: Int?,
     onUpdatePerKeyColors: (Map<Int, Triple<Int, Int, Int>>) -> Unit,
     selectedKeys: Set<Int>,
     onSelectAllKeys: () -> Unit,
@@ -95,25 +96,21 @@ fun LightingPanel(
     modifier: Modifier = Modifier
 ) {
     val s = I18n.S
-    var selectedMode by remember {
-        mutableStateOf(
-            S75ProProfile.LIGHT_MODES.firstOrNull { it.mode == 11 }
-                ?: S75ProProfile.LIGHT_MODES.firstOrNull()
-                ?: S75ProProfile.LightModeDef(1, "Static", 0x31)
-        )
+    val selectedMode = remember(lightingDraft.mode) {
+        S75ProProfile.LIGHT_MODES.firstOrNull { it.mode == lightingDraft.mode }
+            ?: S75ProProfile.LIGHT_MODES.firstOrNull()
+            ?: S75ProProfile.LightModeDef(1, "Static", 0x31)
     }
     var selectedBarMode by remember {
         mutableStateOf(
             S75ProProfile.BAR_MODES.firstOrNull() ?: S75ProProfile.BarModeDef(0x20, "Flowing")
         )
     }
-    var brightness by remember { mutableStateOf(5) }
-    var speed by remember { mutableStateOf(3) }
-    var direction by remember { mutableStateOf(0) }
+    val brightness = lightingDraft.brightness
+    val speed = lightingDraft.speed
+    val direction = lightingDraft.direction
+    val colorful = lightingDraft.colorful
     var showCustomRgb by remember { mutableStateOf(false) }
-    var colorful by remember(selectedMode.mode) {
-        mutableStateOf(selectedMode.mode in listOf(11, 12, 13))
-    }
 
     // Exact CAP bitmask from ref-aulatoolkit LightingPanel.tsx:
     // BRIGHTNESS=0x01, SPEED=0x02, DIR_LR=0x04, DIR_UD=0x08, COLORFUL=0x10, COLOR=0x20
@@ -127,33 +124,34 @@ fun LightingPanel(
     val featureStates by liveApplyEngine.featureStates.collectAsState()
     val lightingSyncState = featureStates[driver.profile.id to DeviceFeature.KB_LIGHTING]
         ?: liveApplyEngine.stateFor(driver, DeviceFeature.KB_LIGHTING)
+    val perKeySyncState = featureStates[driver.profile.id to DeviceFeature.KB_PER_KEY_RGB]
+        ?: liveApplyEngine.stateFor(driver, DeviceFeature.KB_PER_KEY_RGB)
     val barSyncState = featureStates[driver.profile.id to DeviceFeature.KB_SIDE_BAR]
         ?: liveApplyEngine.stateFor(driver, DeviceFeature.KB_SIDE_BAR)
 
     fun submitLighting(
         debounceMs: Long,
-        mode: S75ProProfile.LightModeDef = selectedMode,
+        draft: LightingEffectDraft = lightingDraft,
         color: Triple<Int, Int, Int> = primaryColor,
-        isColorful: Boolean = colorful,
-        bright: Int = brightness,
-        spd: Int = speed,
-        dir: Int = direction
+        force: Boolean = false
     ) {
+        onUpdateLightingDraft(draft)
         val cfg = KbLightingConfig(
-            mode = mode.mode,
+            mode = draft.mode,
             r = color.first.coerceIn(0, 255),
             g = color.second.coerceIn(0, 255),
             b = color.third.coerceIn(0, 255),
-            colorful = isColorful,
-            brightness = bright,
-            speed = spd,
-            direction = dir
+            colorful = draft.colorful,
+            brightness = draft.brightness,
+            speed = draft.speed,
+            direction = draft.direction
         )
         liveApplyEngine.submit(
             driver = driver,
             feature = DeviceFeature.KB_LIGHTING,
             value = cfg,
             debounceMs = debounceMs,
+            force = force,
             validator = { v ->
                 val c = v as? KbLightingConfig ?: return@submit "Invalid lighting config"
                 if (c.brightness !in 0..5 || c.speed !in 0..5 || c.direction !in 0..3) {
@@ -186,34 +184,30 @@ fun LightingPanel(
                 title = s.lightPerKeyTitle,
                 subtitle = s.lightPerKeySubtitle(perKeyColors.size),
                 headerRight = {
-                    PrimaryActionButton(
-                        text = s.lightApplyPerKey,
-                        icon = Icons.Default.Save,
-                        enabled = isOnline && !isBusy,
-                        onClick = {
-                            onSetBusy(true)
-                            scope.launch {
-                                try {
-                                    withContext(Dispatchers.IO) {
-                                        (driver as? S75ProDriver)?.applyPerKeyColors(
-                                            transport = usbHostManager,
-                                            linkRole = linkRole,
-                                            colors = perKeyColors,
-                                            brightness = brightness
-                                        )
-                                        usbHostManager.log(
-                                            LogLevel.INFO,
-                                            "Applied Per-Key RGB (${perKeyColors.size} painted keys, brightness=$brightness)"
-                                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LiveApplyStatusBadge(perKeySyncState.status)
+                        PrimaryActionButton(
+                            text = s.lightApplyPerKey,
+                            icon = Icons.Default.Save,
+                            enabled = isOnline && !isBusy && perKeySyncState.status != LiveApplyStatus.APPLYING,
+                            onClick = {
+                                liveApplyEngine.submit(
+                                    driver = driver,
+                                    feature = DeviceFeature.KB_PER_KEY_RGB,
+                                    value = KbPerKeyConfig(perKeyColors, brightness.coerceIn(0, 5)),
+                                    debounceMs = 0L,
+                                    force = true,
+                                    validator = { v ->
+                                        val cfg = v as? KbPerKeyConfig ?: return@submit "Invalid per-key config"
+                                        if (cfg.brightness !in 0..5) "Brightness out of range" else null
                                     }
-                                } catch (e: Exception) {
-                                    usbHostManager.log(LogLevel.ERROR, "Per-Key RGB error: ${e.message}")
-                                } finally {
-                                    onSetBusy(false)
-                                }
+                                )
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             ) {
                 // Single unified Per-Key toolbar
@@ -363,12 +357,19 @@ fun LightingPanel(
                 subtitle = s.lightEffectsSubtitle,
                 headerRight = { LiveApplyStatusBadge(lightingSyncState.status) }
             ) {
+                if (activeHardwareLightingMode == S75ProProfile.USER_LIGHT_MODE) {
+                    Text(
+                        text = s.lightPerKeyActiveNotice,
+                        fontSize = 11.sp,
+                        color = StudioColors.PrimaryLight
+                    )
+                }
+
                 StudioSelect(
                     label = s.lightEffectModeLabel,
                     options = S75ProProfile.LIGHT_MODES.map { it to "${it.mode}. ${s.trDynamic(it.name)}" },
                     selected = selectedMode,
                     onSelect = { mode ->
-                        selectedMode = mode
                         val modeHasDirUD = (mode.caps and 0x08) != 0
                         val modeHasDirLR = (mode.caps and 0x04) != 0
                         val nextDir = when {
@@ -376,14 +377,20 @@ fun LightingPanel(
                             modeHasDirLR && direction !in 0..1 -> 0
                             else -> direction
                         }
-                        direction = nextDir
                         val nextColorful = if ((mode.caps and 0x10) != 0) {
                             mode.mode in listOf(11, 12, 13)
                         } else {
                             false
                         }
-                        colorful = nextColorful
-                        submitLighting(0L, mode = mode, isColorful = nextColorful, dir = nextDir)
+                        submitLighting(
+                            debounceMs = 0L,
+                            draft = lightingDraft.copy(
+                                mode = mode.mode,
+                                direction = nextDir,
+                                colorful = nextColorful
+                            ),
+                            force = activeHardwareLightingMode == S75ProProfile.USER_LIGHT_MODE
+                        )
                     },
                     minWidth = 190.dp
                 )
@@ -395,8 +402,11 @@ fun LightingPanel(
                         value = brightness.toFloat(),
                         onValueChange = {
                             val v = it.roundToInt().coerceIn(0, 5)
-                            brightness = v
-                            submitLighting(180L, bright = v)
+                            submitLighting(
+                                debounceMs = 180L,
+                                draft = lightingDraft.copy(brightness = v),
+                                force = activeHardwareLightingMode == S75ProProfile.USER_LIGHT_MODE
+                            )
                         },
                         valueRange = 0f..5f,
                         steps = 4
@@ -410,8 +420,11 @@ fun LightingPanel(
                         value = speed.toFloat(),
                         onValueChange = {
                             val v = it.roundToInt().coerceIn(0, 5)
-                            speed = v
-                            submitLighting(180L, spd = v)
+                            submitLighting(
+                                debounceMs = 180L,
+                                draft = lightingDraft.copy(speed = v),
+                                force = activeHardwareLightingMode == S75ProProfile.USER_LIGHT_MODE
+                            )
                         },
                         valueRange = 0f..5f,
                         steps = 4
@@ -434,8 +447,11 @@ fun LightingPanel(
                             options = dirOptions,
                             selected = direction,
                             onSelect = {
-                                direction = it
-                                submitLighting(0L, dir = it)
+                                submitLighting(
+                                    debounceMs = 0L,
+                                    draft = lightingDraft.copy(direction = it),
+                                    force = activeHardwareLightingMode == S75ProProfile.USER_LIGHT_MODE
+                                )
                             }
                         )
                     }
@@ -448,8 +464,11 @@ fun LightingPanel(
                         description = s.lightRainbowDesc,
                         checked = colorful,
                         onCheckedChange = {
-                            colorful = it
-                            submitLighting(0L, isColorful = it)
+                            submitLighting(
+                                debounceMs = 0L,
+                                draft = lightingDraft.copy(colorful = it),
+                                force = activeHardwareLightingMode == S75ProProfile.USER_LIGHT_MODE
+                            )
                         }
                     )
                 }

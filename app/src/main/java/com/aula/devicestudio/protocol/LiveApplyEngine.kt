@@ -123,6 +123,7 @@ class LiveApplyEngine(
         feature: DeviceFeature,
         value: Any,
         debounceMs: Long = 0L,
+        force: Boolean = false,
         validator: (Any) -> String? = { null }
     ) {
         val driverId = driver.profile.id
@@ -179,7 +180,8 @@ class LiveApplyEngine(
         }
 
         val current = _featureStates.value[stateKey]
-        if (current != null &&
+        if (!force &&
+            current != null &&
             current.selectedValue == value &&
             (current.status == LiveApplyStatus.APPLIED ||
                 current.status == LiveApplyStatus.SENT_UNCONFIRMED ||

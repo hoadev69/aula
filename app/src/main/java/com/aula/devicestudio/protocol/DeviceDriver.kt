@@ -187,3 +187,8 @@ data class KbLightingConfig(
     val speed: Int,
     val direction: Int
 )
+
+data class KbPerKeyConfig(
+    val colors: Map<Int, Triple<Int, Int, Int>>,
+    val brightness: Int
+)

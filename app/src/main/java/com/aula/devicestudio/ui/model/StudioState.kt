@@ -194,6 +194,14 @@ enum class PaintTool(val label: String) {
     }
 }
 
+data class LightingEffectDraft(
+    val mode: Int = 11,
+    val brightness: Int = 5,
+    val speed: Int = 3,
+    val direction: Int = 0,
+    val colorful: Boolean = true
+)
+
 object DefaultProfiles {
     val INITIAL = listOf(
         KeyboardProfileState(id = "profile_1", name = "Profile 1", lightMode = 11, lightR = 255, lightG = 90, lightB = 31),

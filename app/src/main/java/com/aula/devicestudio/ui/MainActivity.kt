@@ -78,8 +78,10 @@ import com.aula.devicestudio.protocol.DeviceInfoResult
 import com.aula.devicestudio.protocol.DeviceKind
 import com.aula.devicestudio.protocol.DeviceRegistry
 import com.aula.devicestudio.protocol.DriverPresetAction
+import com.aula.devicestudio.protocol.KbLightingConfig
 import com.aula.devicestudio.protocol.LinkRole
 import com.aula.devicestudio.protocol.LiveApplyEngine
+import com.aula.devicestudio.protocol.LiveApplyStatus
 import com.aula.devicestudio.protocol.OnboardConfigSnapshot
 import com.aula.devicestudio.protocol.TransferMode
 import com.aula.devicestudio.protocol.s75pro.S75ProDriver
@@ -105,6 +107,7 @@ import com.aula.devicestudio.ui.i18n.stringsForLanguage
 import com.aula.devicestudio.ui.model.AppDestination
 import com.aula.devicestudio.ui.model.DefaultProfiles
 import com.aula.devicestudio.ui.model.KeyboardTab
+import com.aula.devicestudio.ui.model.LightingEffectDraft
 import com.aula.devicestudio.ui.model.MouseTab
 import com.aula.devicestudio.ui.model.PaintTool
 import com.aula.devicestudio.ui.theme.AulaStudioTheme
@@ -240,9 +243,11 @@ private fun AulaDeviceStudioAppShell(
 
     var deviceInfoMap by remember { mutableStateOf<Map<String, DeviceInfoResult>>(emptyMap()) }
     var perKeyDirty by remember { mutableStateOf(false) }
+    var activeHardwareLightingMode by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(connectedState?.device?.device?.deviceId) {
         perKeyDirty = false
+        activeHardwareLightingMode = null
     }
     LaunchedEffect(syncSnapshot.deviceInfo) {
         syncSnapshot.deviceInfo?.let { info ->
@@ -261,6 +266,27 @@ private fun AulaDeviceStudioAppShell(
 
     // Keyboard workspace state
     var perKeyColors by remember { mutableStateOf<Map<Int, Triple<Int, Int, Int>>>(emptyMap()) }
+    var lightingDraft by remember { mutableStateOf(LightingEffectDraft()) }
+    val engineStates by liveApplyEngine.featureStates.collectAsState()
+    val kbLightingSync = engineStates[selectedDriver.profile.id to DeviceFeature.KB_LIGHTING]
+    val kbPerKeySync = engineStates[selectedDriver.profile.id to DeviceFeature.KB_PER_KEY_RGB]
+    LaunchedEffect(kbLightingSync?.status, kbLightingSync?.selectedValue) {
+        if (kbLightingSync?.status == LiveApplyStatus.SENT_UNCONFIRMED ||
+            kbLightingSync?.status == LiveApplyStatus.APPLIED
+        ) {
+            (kbLightingSync.selectedValue as? KbLightingConfig)?.let {
+                activeHardwareLightingMode = it.mode
+            }
+        }
+    }
+    LaunchedEffect(kbPerKeySync?.status, kbPerKeySync?.selectedValue) {
+        if (kbPerKeySync?.status == LiveApplyStatus.SENT_UNCONFIRMED ||
+            kbPerKeySync?.status == LiveApplyStatus.APPLIED
+        ) {
+            perKeyDirty = false
+            activeHardwareLightingMode = S75ProProfile.USER_LIGHT_MODE
+        }
+    }
     LaunchedEffect(syncSnapshot.featureValues) {
         @Suppress("UNCHECKED_CAST")
         val syncedRgb = syncSnapshot.featureValues[DeviceFeature.KB_PER_KEY_RGB] as? Map<Int, Triple<Int, Int, Int>>
@@ -563,6 +589,9 @@ private fun AulaDeviceStudioAppShell(
                                         onOpenHexConsole = { showHexConsoleDialog = true },
                                         onPlaceholderNotice = showNotice,
                                         perKeyColors = perKeyColors,
+                                        lightingDraft = lightingDraft,
+                                        onUpdateLightingDraft = { lightingDraft = it },
+                                        activeHardwareLightingMode = activeHardwareLightingMode,
                                         onUpdatePerKeyColors = {
                                             perKeyDirty = true
                                             perKeyColors = it

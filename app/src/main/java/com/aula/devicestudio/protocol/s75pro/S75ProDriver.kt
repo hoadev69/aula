@@ -10,6 +10,7 @@ import com.aula.devicestudio.protocol.FeatureCapability
 import com.aula.devicestudio.protocol.FeatureReadOutcome
 import com.aula.devicestudio.protocol.FeatureSupport
 import com.aula.devicestudio.protocol.KbLightingConfig
+import com.aula.devicestudio.protocol.KbPerKeyConfig
 import com.aula.devicestudio.protocol.LinkRole
 import com.aula.devicestudio.protocol.OnboardConfigSnapshot
 import com.aula.devicestudio.protocol.PacketParseResult
@@ -70,6 +71,16 @@ class S75ProDriver : DeviceDriver {
             DeviceFeature.KB_SIDE_BAR -> {
                 val mode = value as? Int ?: return FeatureApplyOutcome.Failed("Invalid bar mode")
                 applyBarLight(transport, linkRole, mode)
+                FeatureApplyOutcome.SentUnconfirmed
+            }
+            DeviceFeature.KB_PER_KEY_RGB -> {
+                val cfg = value as? KbPerKeyConfig ?: return FeatureApplyOutcome.Failed("Invalid per-key config")
+                applyPerKeyColors(
+                    transport = transport,
+                    linkRole = linkRole,
+                    colors = cfg.colors,
+                    brightness = cfg.brightness.coerceIn(0, 5)
+                )
                 FeatureApplyOutcome.SentUnconfirmed
             }
             DeviceFeature.KB_SETTINGS -> {

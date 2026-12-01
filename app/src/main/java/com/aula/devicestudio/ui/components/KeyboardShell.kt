@@ -36,6 +36,7 @@ import com.aula.devicestudio.protocol.LiveApplyEngine
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
 import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.model.KeyboardTab
+import com.aula.devicestudio.ui.model.LightingEffectDraft
 import com.aula.devicestudio.ui.model.PaintTool
 import com.aula.devicestudio.ui.model.UserMacro
 import com.aula.devicestudio.ui.theme.StudioColors
@@ -73,6 +74,9 @@ fun KeyboardShell(
     onOpenHexConsole: () -> Unit,
     onPlaceholderNotice: (String) -> Unit,
     perKeyColors: Map<Int, Triple<Int, Int, Int>>,
+    lightingDraft: LightingEffectDraft,
+    onUpdateLightingDraft: (LightingEffectDraft) -> Unit,
+    activeHardwareLightingMode: Int?,
     onUpdatePerKeyColors: (Map<Int, Triple<Int, Int, Int>>) -> Unit,
     selectedKeys: Set<Int>,
     selectedKeycode: Int?,
@@ -154,6 +158,9 @@ fun KeyboardShell(
                 isOnline = isOnline,
                 linkRole = linkRole,
                 perKeyColors = perKeyColors,
+                lightingDraft = lightingDraft,
+                onUpdateLightingDraft = onUpdateLightingDraft,
+                activeHardwareLightingMode = activeHardwareLightingMode,
                 onUpdatePerKeyColors = onUpdatePerKeyColors,
                 selectedKeys = selectedKeys,
                 onSelectAllKeys = onSelectAllKeys,
