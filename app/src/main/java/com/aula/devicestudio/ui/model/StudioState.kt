@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
+import com.aula.devicestudio.ui.i18n.AppStrings
 
 enum class AppDestination {
     HOME,
@@ -28,7 +29,16 @@ enum class MouseTab(val title: String, val icon: ImageVector) {
     BUTTONS("Buttons", Icons.Default.Mouse),
     PERFORMANCE("Performance", Icons.Default.Tune),
     MACROS("Macros", Icons.Default.PlayCircle),
-    DEVICE("Device", Icons.Default.Build)
+    DEVICE("Device", Icons.Default.Build);
+
+    fun localizedTitle(s: AppStrings): String = when (this) {
+        OVERVIEW -> s.tabOverview
+        DPI -> s.tabDpi
+        BUTTONS -> s.tabButtons
+        PERFORMANCE -> s.tabPerformance
+        MACROS -> s.tabMacros
+        DEVICE -> s.tabDevice
+    }
 }
 
 /**
@@ -41,7 +51,17 @@ enum class KeyboardTab(val title: String, val icon: ImageVector) {
     MACROS("Macros", Icons.Default.PlayCircle),
     SCREEN("Screen", Icons.Default.DisplaySettings),
     CONFIGURATION("Configuration", Icons.Default.Tune),
-    DEVICE("Device", Icons.Default.Build)
+    DEVICE("Device", Icons.Default.Build);
+
+    fun localizedTitle(s: AppStrings): String = when (this) {
+        OVERVIEW -> s.tabOverview
+        LIGHTING -> s.tabLighting
+        KEYS -> s.tabKeys
+        MACROS -> s.tabMacros
+        SCREEN -> s.tabScreen
+        CONFIGURATION -> s.tabConfiguration
+        DEVICE -> s.tabDevice
+    }
 }
 
 data class MacroStepItem(
@@ -109,7 +129,17 @@ data class MouseButtonSlot(
     val normX: Float,
     val normY: Float,
     val locked: Boolean = false
-)
+) {
+    fun localizedName(s: AppStrings): String = when (slot) {
+        0 -> s.btnSlotLeft
+        1 -> s.btnSlotRight
+        2 -> s.btnSlotMiddle
+        4 -> s.btnSlotForward
+        3 -> s.btnSlotBack
+        5 -> s.btnSlotDpi
+        else -> name
+    }
+}
 
 data class MouseUiDraftState(
     val dpiStages: List<Int> = listOf(400, 800, 1600, 2400, 3200, 6400),
@@ -154,7 +184,14 @@ enum class PaintTool(val label: String) {
     SELECT("Select"),
     BRUSH("Brush"),
     FILL_ALL("Fill All"),
-    ERASER("Eraser")
+    ERASER("Eraser");
+
+    fun localizedLabel(s: AppStrings): String = when (this) {
+        SELECT -> s.toolSelect
+        BRUSH -> s.toolBrush
+        FILL_ALL -> s.toolFillAll
+        ERASER -> s.toolEraser
+    }
 }
 
 object DefaultProfiles {

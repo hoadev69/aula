@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
+import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.model.PaintTool
 import com.aula.devicestudio.ui.theme.StudioColors
 import kotlin.math.max
@@ -138,7 +139,7 @@ fun KeyboardView(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Sơ đồ AULA S75 Pro (80 phím)",
+                        text = I18n.S.kbLayoutTitle,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = StudioColors.TextPrimary
@@ -149,7 +150,7 @@ fun KeyboardView(
                         border = BorderStroke(1.dp, StudioColors.Border)
                     ) {
                         Text(
-                            text = "Layer: $activeLayer",
+                            text = I18n.S.kbLayerBadge(I18n.S.trDynamic(activeLayer)),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = StudioColors.Primary,
@@ -170,7 +171,7 @@ fun KeyboardView(
                             border = BorderStroke(1.dp, StudioColors.Primary.copy(alpha = 0.5f))
                         ) {
                             Text(
-                                text = "Đã chọn: $count phím",
+                                text = I18n.S.kbSelectedCount(count),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = StudioColors.Primary,
@@ -183,7 +184,7 @@ fun KeyboardView(
                         val kDef = keys.firstOrNull { it.code == hCode }
                         if (kDef != null) {
                             Text(
-                                text = "Hover: %s [0x%02X]".format(kDef.name, kDef.code),
+                                text = I18n.S.kbHoverFmt(kDef.name, kDef.code),
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = StudioColors.TextSecondary
@@ -445,21 +446,21 @@ fun KeyboardView(
                         offset = contextMenuOffset
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Tô màu hiện tại (#%02X%02X%02X)".format(primaryColor.first, primaryColor.second, primaryColor.third)) },
+                            text = { Text(I18n.S.kbCtxPaintCurrent(primaryColor.first, primaryColor.second, primaryColor.third)) },
                             onClick = {
                                 onKeyPaint?.invoke(targetKey.code)
                                 contextMenuKey = null
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Gán phím: ${targetKey.name}") },
+                            text = { Text(I18n.S.kbCtxAssignKey(targetKey.name)) },
                             onClick = {
                                 onKeyClick(targetKey.code, false)
                                 contextMenuKey = null
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Xóa màu phím này") },
+                            text = { Text(I18n.S.kbCtxClearKey) },
                             onClick = {
                                 contextMenuKey = null
                             }
@@ -479,7 +480,7 @@ fun KeyboardView(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Công cụ phím:",
+                        text = I18n.S.kbToolbarLabel,
                         fontSize = 11.sp,
                         color = StudioColors.TextMuted,
                         fontWeight = FontWeight.Medium
@@ -489,7 +490,7 @@ fun KeyboardView(
                         FilterChip(
                             selected = paintTool == tool,
                             onClick = { onSelectPaintTool?.invoke(tool) },
-                            label = { Text(tool.label, fontSize = 11.sp) },
+                            label = { Text(tool.localizedLabel(I18n.S), fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = StudioColors.Primary.copy(alpha = 0.2f),
                                 selectedLabelColor = StudioColors.Primary
@@ -500,7 +501,7 @@ fun KeyboardView(
                 }
 
                 Text(
-                    text = "Mẹo DeX: Rê chuột để xem thông tin • Chuột phải mở menu ngữ cảnh • Giữ Ctrl để chọn nhiều phím",
+                    text = I18n.S.kbDexHint,
                     fontSize = 10.sp,
                     color = StudioColors.TextMuted
                 )

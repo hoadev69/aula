@@ -21,15 +21,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -53,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -62,7 +59,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -96,6 +92,11 @@ import com.aula.devicestudio.ui.components.SettingRow
 import com.aula.devicestudio.ui.components.SettingsCard
 import com.aula.devicestudio.ui.components.Sidebar
 import com.aula.devicestudio.ui.components.StudioSelect
+import com.aula.devicestudio.ui.i18n.AppLanguage
+import com.aula.devicestudio.ui.i18n.AppLanguageStore
+import com.aula.devicestudio.ui.i18n.I18n
+import com.aula.devicestudio.ui.i18n.LocalAppStrings
+import com.aula.devicestudio.ui.i18n.stringsForLanguage
 import com.aula.devicestudio.ui.model.AppDestination
 import com.aula.devicestudio.ui.model.DefaultProfiles
 import com.aula.devicestudio.ui.model.KeyboardTab
@@ -163,10 +164,7 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * Desktop / Samsung DeX First AppShell (Section 5):
- * - Top AppHeader
- * - Fixed Left Sidebar (Home + Devices)
- * - Independently Scrollable Main Content (Home / Mouse 6-Tab Shell / Keyboard 7-Tab Shell / App Settings)
+ * Desktop / Samsung DeX First AppShell with reactive bilingual (VI / EN) localization.
  */
 @Composable
 private fun AulaDeviceStudioAppShell(
@@ -176,6 +174,10 @@ private fun AulaDeviceStudioAppShell(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+
+    // Persisted application-level language state (no Activity restart, no state reset)
+    var appLanguage by remember { mutableStateOf(AppLanguageStore.load(context)) }
+    val strings = remember(appLanguage) { stringsForLanguage(appLanguage) }
 
     val connectionState by usbHostManager.connectionState.collectAsState()
     val discoveredDevices by usbHostManager.discoveredDevices.collectAsState()
@@ -192,11 +194,10 @@ private fun AulaDeviceStudioAppShell(
     }
     var sidebarCollapsed by remember { mutableStateOf(false) }
 
-    // Dedicated per-kind navigation states
+    // Dedicated per-kind navigation states (preserved across language switches)
     var selectedMouseTab by remember { mutableStateOf(MouseTab.OVERVIEW) }
     var selectedKeyboardTab by remember { mutableStateOf(KeyboardTab.OVERVIEW) }
 
-    // Automatically select newly matched driver if user plugs a device in while on Home
     LaunchedEffect(connectedState?.device?.matchedDriver?.profile?.id) {
         val matched = connectedState?.device?.matchedDriver
         if (matched != null) {
@@ -204,11 +205,14 @@ private fun AulaDeviceStudioAppShell(
         }
     }
 
-    // Real device info cache populated by driver.readDeviceInfo()
     var deviceInfoMap by remember { mutableStateOf<Map<String, DeviceInfoResult>>(emptyMap()) }
 
-    val profiles = remember {
-        listOf(0 to "Profile 1", 1 to "Profile 2", 2 to "Profile 3")
+    val profiles = remember(strings) {
+        listOf(
+            0 to strings.profileNameFmt(1),
+            1 to strings.profileNameFmt(2),
+            2 to strings.profileNameFmt(3)
+        )
     }
     var activeProfileIndex by remember { mutableStateOf(0) }
 
@@ -233,7 +237,6 @@ private fun AulaDeviceStudioAppShell(
     val activeLinkRole: LinkRole = connectedState?.device?.linkRole ?: LinkRole.USB
     val isSelectedOnline = connectedState?.device?.matchedDriver?.profile?.id == selectedDriver.profile.id
 
-    // SAF Backup Import & Export Launchers (connected to real ConfigBackupManager)
     val openBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -253,7 +256,7 @@ private fun AulaDeviceStudioAppShell(
                     )
                 }.onFailure { err ->
                     usbHostManager.log(LogLevel.ERROR, "Backup load failed: ${err.message}")
-                    Toast.makeText(context, "Load error: ${err.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, strings.toastLoadErrorFmt(err.message ?: ""), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -271,7 +274,7 @@ private fun AulaDeviceStudioAppShell(
                 }
                 res.onSuccess {
                     usbHostManager.log(LogLevel.INFO, "Exported backup '${src.name}' successfully.")
-                    Toast.makeText(context, "Exported ${src.name}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, strings.toastExportedFileFmt(src.name), Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
                     usbHostManager.log(LogLevel.ERROR, "Export failed: ${err.message}")
                 }
@@ -282,7 +285,7 @@ private fun AulaDeviceStudioAppShell(
     val triggerExportLatest: () -> Unit = {
         val latest = runCatching { backupManager.listBackupFiles().firstOrNull() }.getOrNull()
         if (latest == null) {
-            Toast.makeText(context, "No saved onboard backup yet — create a backup first.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, strings.toastNoSavedBackup, Toast.LENGTH_SHORT).show()
         } else {
             pendingExportFile = latest
             exportBackupLauncher.launch(latest.name)
@@ -291,7 +294,7 @@ private fun AulaDeviceStudioAppShell(
 
     val triggerReadInfo: (DeviceDriver) -> Unit = { drv ->
         if (connectedState == null) {
-            Toast.makeText(context, "Connect USB OTG device first.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, strings.toastConnectUsbFirst, Toast.LENGTH_SHORT).show()
         } else {
             isBusy = true
             scope.launch {
@@ -318,7 +321,7 @@ private fun AulaDeviceStudioAppShell(
 
     val triggerQuickBackup: (DeviceDriver) -> Unit = { drv ->
         if (connectedState == null) {
-            Toast.makeText(context, "Connect USB OTG device first.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, strings.toastConnectUsbFirst, Toast.LENGTH_SHORT).show()
         } else {
             isBusy = true
             scope.launch {
@@ -331,10 +334,10 @@ private fun AulaDeviceStudioAppShell(
                         LogLevel.INFO,
                         "Saved onboard snapshot ${saved.jsonFile.name} (${saved.totalRawBytes}B)"
                     )
-                    Toast.makeText(context, "Saved ${saved.jsonFile.name}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, strings.toastSavedFileFmt(saved.jsonFile.name), Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
                     usbHostManager.log(LogLevel.ERROR, "Backup error: ${e.message}")
-                    Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, strings.toastErrorFmt(e.message ?: ""), Toast.LENGTH_SHORT).show()
                 } finally {
                     isBusy = false
                 }
@@ -346,360 +349,377 @@ private fun AulaDeviceStudioAppShell(
         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
     }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = StudioColors.Background
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // 1. Desktop App Header
-            AppHeader(
-                onRescanUsb = { usbHostManager.scanAndConnect() },
-                onOpenHexConsole = { showHexConsoleDialog = true },
-                onOpenSettings = {
-                    destination = if (destination == AppDestination.APP_SETTINGS) {
-                        AppDestination.HOME
-                    } else {
-                        AppDestination.APP_SETTINGS
-                    }
-                },
-                isSettingsActive = destination == AppDestination.APP_SETTINGS,
-                logCount = logs.size,
-                isBusy = isBusy
-            )
+    CompositionLocalProvider(LocalAppStrings provides strings) {
+        val s = I18n.S
 
-            // 2. Main Desktop Shell: Fixed Left Sidebar + Independent Main Content
-            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                Sidebar(
-                    destination = destination,
-                    selectedDriverId = selectedDriver.profile.id,
-                    drivers = registeredDrivers,
-                    connectionState = connectionState,
-                    discoveredDevices = discoveredDevices,
-                    deviceInfoMap = deviceInfoMap,
-                    collapsed = sidebarCollapsed,
-                    onToggleCollapse = { sidebarCollapsed = !sidebarCollapsed },
-                    onSelectHome = { destination = AppDestination.HOME },
-                    onSelectDevice = { drv ->
-                        selectedDriver = drv
-                        destination = AppDestination.DEVICE
-                        // If a matching physical USB device is plugged in but unclaimed, claim it
-                        val matchingUsb = discoveredDevices.firstOrNull {
-                            it.matchedDriver?.profile?.id == drv.profile.id
-                        }
-                        if (matchingUsb != null && connectedState?.device?.device?.deviceId != matchingUsb.device.deviceId) {
-                            usbHostManager.connectToDevice(matchingUsb.device)
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = StudioColors.Background
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // 1. Desktop App Header
+                AppHeader(
+                    onRescanUsb = { usbHostManager.scanAndConnect() },
+                    onOpenHexConsole = { showHexConsoleDialog = true },
+                    onOpenSettings = {
+                        destination = if (destination == AppDestination.APP_SETTINGS) {
+                            AppDestination.HOME
+                        } else {
+                            AppDestination.APP_SETTINGS
                         }
                     },
-                    onRescanUsb = { usbHostManager.scanAndConnect() }
+                    isSettingsActive = destination == AppDestination.APP_SETTINGS,
+                    logCount = logs.size,
+                    isBusy = isBusy
                 )
 
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(StudioColors.Background)
-                ) {
-                    when (destination) {
-                        AppDestination.HOME -> HomeScreen(
-                            drivers = registeredDrivers,
-                            connectionState = connectionState,
-                            discoveredDevices = discoveredDevices,
-                            deviceInfoMap = deviceInfoMap,
-                            activeProfileIndex = activeProfileIndex,
-                            profiles = profiles,
-                            onSelectProfile = { activeProfileIndex = it },
-                            onConfigureDevice = { drv ->
-                                selectedDriver = drv
-                                destination = AppDestination.DEVICE
-                            },
-                            onRescanUsb = { usbHostManager.scanAndConnect() },
-                            onConnectSpecificUsb = { dev -> usbHostManager.connectToDevice(dev) },
-                            onDisconnectUsb = { usbHostManager.disconnect() }
-                        )
+                // 2. Main Desktop Shell: Fixed Left Sidebar + Independent Main Content
+                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Sidebar(
+                        destination = destination,
+                        selectedDriverId = selectedDriver.profile.id,
+                        drivers = registeredDrivers,
+                        connectionState = connectionState,
+                        discoveredDevices = discoveredDevices,
+                        deviceInfoMap = deviceInfoMap,
+                        collapsed = sidebarCollapsed,
+                        onToggleCollapse = { sidebarCollapsed = !sidebarCollapsed },
+                        onSelectHome = { destination = AppDestination.HOME },
+                        onSelectDevice = { drv ->
+                            selectedDriver = drv
+                            destination = AppDestination.DEVICE
+                            val matchingUsb = discoveredDevices.firstOrNull {
+                                it.matchedDriver?.profile?.id == drv.profile.id
+                            }
+                            if (matchingUsb != null && connectedState?.device?.device?.deviceId != matchingUsb.device.deviceId) {
+                                usbHostManager.connectToDevice(matchingUsb.device)
+                            }
+                        },
+                        onRescanUsb = { usbHostManager.scanAndConnect() }
+                    )
 
-                        AppDestination.DEVICE -> {
-                            if (selectedDriver.profile.kind == DeviceKind.MOUSE) {
-                                MouseShell(
-                                    driver = selectedDriver,
-                                    connectionState = connectionState,
-                                    deviceInfo = deviceInfoMap[selectedDriver.profile.id],
-                                    selectedTab = selectedMouseTab,
-                                    onSelectTab = { selectedMouseTab = it },
-                                    activeProfileIndex = activeProfileIndex,
-                                    profiles = profiles,
-                                    onSelectProfile = { activeProfileIndex = it },
-                                    onImportJson = {
-                                        openBackupLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
-                                    },
-                                    onExportJson = triggerExportLatest,
-                                    onReadDeviceInfo = { triggerReadInfo(selectedDriver) },
-                                    onDumpSnapshot = { triggerQuickBackup(selectedDriver) },
-                                    onSelectUsbInterface = { idx -> usbHostManager.selectInterface(idx) },
-                                    onOpenHexConsole = { showHexConsoleDialog = true },
-                                    onPlaceholderNotice = showNotice,
-                                    macros = macros,
-                                    onUpdateMacros = { macros = it },
-                                    isBusy = isBusy
-                                )
-                            } else {
-                                KeyboardShell(
-                                    driver = selectedDriver,
-                                    scope = scope,
-                                    usbHostManager = usbHostManager,
-                                    backupManager = backupManager,
-                                    connectionState = connectionState,
-                                    deviceInfo = deviceInfoMap[selectedDriver.profile.id],
-                                    selectedTab = selectedKeyboardTab,
-                                    onSelectTab = { selectedKeyboardTab = it },
-                                    activeProfileIndex = activeProfileIndex,
-                                    profiles = profiles,
-                                    onSelectProfile = { activeProfileIndex = it },
-                                    onImportJson = {
-                                        openBackupLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
-                                    },
-                                    onExportJson = triggerExportLatest,
-                                    onExportBackupFile = { file ->
-                                        pendingExportFile = file
-                                        exportBackupLauncher.launch(file.name)
-                                    },
-                                    onQuickBackup = { triggerQuickBackup(selectedDriver) },
-                                    onApplyToDevice = {
-                                        if (!isSelectedOnline) {
-                                            showNotice("Connect keyboard via USB OTG first.")
-                                        } else {
-                                            isBusy = true
-                                            scope.launch {
-                                                try {
-                                                    withContext(Dispatchers.IO) {
-                                                        val s75 = selectedDriver as? S75ProDriver
-                                                        if (s75 != null) {
-                                                            if (perKeyColors.isNotEmpty()) {
-                                                                s75.applyPerKeyColors(usbHostManager, activeLinkRole, perKeyColors)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(StudioColors.Background)
+                    ) {
+                        when (destination) {
+                            AppDestination.HOME -> HomeScreen(
+                                drivers = registeredDrivers,
+                                connectionState = connectionState,
+                                discoveredDevices = discoveredDevices,
+                                deviceInfoMap = deviceInfoMap,
+                                activeProfileIndex = activeProfileIndex,
+                                profiles = profiles,
+                                onSelectProfile = { activeProfileIndex = it },
+                                onConfigureDevice = { drv ->
+                                    selectedDriver = drv
+                                    destination = AppDestination.DEVICE
+                                },
+                                onRescanUsb = { usbHostManager.scanAndConnect() },
+                                onConnectSpecificUsb = { dev -> usbHostManager.connectToDevice(dev) },
+                                onDisconnectUsb = { usbHostManager.disconnect() }
+                            )
+
+                            AppDestination.DEVICE -> {
+                                if (selectedDriver.profile.kind == DeviceKind.MOUSE) {
+                                    MouseShell(
+                                        driver = selectedDriver,
+                                        connectionState = connectionState,
+                                        deviceInfo = deviceInfoMap[selectedDriver.profile.id],
+                                        selectedTab = selectedMouseTab,
+                                        onSelectTab = { selectedMouseTab = it },
+                                        activeProfileIndex = activeProfileIndex,
+                                        profiles = profiles,
+                                        onSelectProfile = { activeProfileIndex = it },
+                                        onImportJson = {
+                                            openBackupLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
+                                        },
+                                        onExportJson = triggerExportLatest,
+                                        onReadDeviceInfo = { triggerReadInfo(selectedDriver) },
+                                        onDumpSnapshot = { triggerQuickBackup(selectedDriver) },
+                                        onSelectUsbInterface = { idx -> usbHostManager.selectInterface(idx) },
+                                        onOpenHexConsole = { showHexConsoleDialog = true },
+                                        onPlaceholderNotice = showNotice,
+                                        macros = macros,
+                                        onUpdateMacros = { macros = it },
+                                        isBusy = isBusy
+                                    )
+                                } else {
+                                    KeyboardShell(
+                                        driver = selectedDriver,
+                                        scope = scope,
+                                        usbHostManager = usbHostManager,
+                                        backupManager = backupManager,
+                                        connectionState = connectionState,
+                                        deviceInfo = deviceInfoMap[selectedDriver.profile.id],
+                                        selectedTab = selectedKeyboardTab,
+                                        onSelectTab = { selectedKeyboardTab = it },
+                                        activeProfileIndex = activeProfileIndex,
+                                        profiles = profiles,
+                                        onSelectProfile = { activeProfileIndex = it },
+                                        onImportJson = {
+                                            openBackupLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
+                                        },
+                                        onExportJson = triggerExportLatest,
+                                        onExportBackupFile = { file ->
+                                            pendingExportFile = file
+                                            exportBackupLauncher.launch(file.name)
+                                        },
+                                        onQuickBackup = { triggerQuickBackup(selectedDriver) },
+                                        onApplyToDevice = {
+                                            if (!isSelectedOnline) {
+                                                showNotice(s.toastConnectKeyboardFirst)
+                                            } else {
+                                                isBusy = true
+                                                scope.launch {
+                                                    try {
+                                                        withContext(Dispatchers.IO) {
+                                                            val s75 = selectedDriver as? S75ProDriver
+                                                            if (s75 != null) {
+                                                                if (perKeyColors.isNotEmpty()) {
+                                                                    s75.applyPerKeyColors(usbHostManager, activeLinkRole, perKeyColors)
+                                                                }
+                                                                if (keymapBase.isNotEmpty()) {
+                                                                    s75.applyKeymap(usbHostManager, activeLinkRole, isFnLayer = false, actions = keymapBase)
+                                                                }
+                                                                if (keymapFn.isNotEmpty()) {
+                                                                    s75.applyKeymap(usbHostManager, activeLinkRole, isFnLayer = true, actions = keymapFn)
+                                                                }
+                                                                usbHostManager.log(
+                                                                    LogLevel.INFO,
+                                                                    "Applied Profile ${activeProfileIndex + 1} changes to keyboard."
+                                                                )
                                                             }
-                                                            if (keymapBase.isNotEmpty()) {
-                                                                s75.applyKeymap(usbHostManager, activeLinkRole, isFnLayer = false, actions = keymapBase)
-                                                            }
-                                                            if (keymapFn.isNotEmpty()) {
-                                                                s75.applyKeymap(usbHostManager, activeLinkRole, isFnLayer = true, actions = keymapFn)
-                                                            }
-                                                            usbHostManager.log(
-                                                                LogLevel.INFO,
-                                                                "Applied Profile ${activeProfileIndex + 1} changes to keyboard."
-                                                            )
                                                         }
+                                                        showNotice(s.toastAppliedKeyboard)
+                                                    } catch (e: Exception) {
+                                                        usbHostManager.log(LogLevel.ERROR, "Apply error: ${e.message}")
+                                                    } finally {
+                                                        isBusy = false
                                                     }
-                                                    showNotice("Applied changes to keyboard")
-                                                } catch (e: Exception) {
-                                                    usbHostManager.log(LogLevel.ERROR, "Apply error: ${e.message}")
-                                                } finally {
-                                                    isBusy = false
                                                 }
                                             }
-                                        }
-                                    },
-                                    onReadDeviceInfo = { triggerReadInfo(selectedDriver) },
-                                    onRestoreDefaultsRequested = { showRestoreDefaultDialog = true },
-                                    onSelectUsbInterface = { idx -> usbHostManager.selectInterface(idx) },
-                                    onOpenHexConsole = { showHexConsoleDialog = true },
-                                    onPlaceholderNotice = showNotice,
-                                    perKeyColors = perKeyColors,
-                                    onUpdatePerKeyColors = { perKeyColors = it },
-                                    selectedKeys = selectedKeys,
-                                    selectedKeycode = selectedKeycode,
-                                    onKeyClick = { code, isMulti ->
-                                        selectedKeycode = code
-                                        selectedKeys = if (isMulti) {
-                                            if (selectedKeys.contains(code)) selectedKeys - code else selectedKeys + code
-                                        } else {
-                                            setOf(code)
-                                        }
-                                    },
-                                    onKeyPaint = { code ->
-                                        when (paintTool) {
-                                            PaintTool.BRUSH -> perKeyColors = perKeyColors + (code to primaryColor)
-                                            PaintTool.FILL_ALL -> {
-                                                val all = S75ProProfile.LAYOUT.map { it.code }
-                                                perKeyColors = all.associateWith { primaryColor }
+                                        },
+                                        onReadDeviceInfo = { triggerReadInfo(selectedDriver) },
+                                        onRestoreDefaultsRequested = { showRestoreDefaultDialog = true },
+                                        onSelectUsbInterface = { idx -> usbHostManager.selectInterface(idx) },
+                                        onOpenHexConsole = { showHexConsoleDialog = true },
+                                        onPlaceholderNotice = showNotice,
+                                        perKeyColors = perKeyColors,
+                                        onUpdatePerKeyColors = { perKeyColors = it },
+                                        selectedKeys = selectedKeys,
+                                        selectedKeycode = selectedKeycode,
+                                        onKeyClick = { code, isMulti ->
+                                            selectedKeycode = code
+                                            selectedKeys = if (isMulti) {
+                                                if (selectedKeys.contains(code)) selectedKeys - code else selectedKeys + code
+                                            } else {
+                                                setOf(code)
                                             }
-                                            PaintTool.ERASER -> perKeyColors = perKeyColors - code
-                                            PaintTool.SELECT -> {
-                                                selectedKeycode = code
-                                                selectedKeys = setOf(code)
+                                        },
+                                        onKeyPaint = { code ->
+                                            when (paintTool) {
+                                                PaintTool.BRUSH -> perKeyColors = perKeyColors + (code to primaryColor)
+                                                PaintTool.FILL_ALL -> {
+                                                    val all = S75ProProfile.LAYOUT.map { it.code }
+                                                    perKeyColors = all.associateWith { primaryColor }
+                                                }
+                                                PaintTool.ERASER -> perKeyColors = perKeyColors - code
+                                                PaintTool.SELECT -> {
+                                                    selectedKeycode = code
+                                                    selectedKeys = setOf(code)
+                                                }
                                             }
-                                        }
-                                    },
-                                    onKeyRightClick = { code -> selectedKeycode = code },
-                                    activeLayer = activeLayer,
-                                    onSelectLayer = { activeLayer = it },
-                                    paintTool = paintTool,
-                                    onSelectPaintTool = { paintTool = it },
-                                    primaryColor = primaryColor,
-                                    onSelectPrimaryColor = { primaryColor = it },
-                                    keymapBase = keymapBase,
-                                    keymapFn = keymapFn,
-                                    onAssignKeyAction = { code, action ->
-                                        if (activeLayer == "Fn") {
-                                            keymapFn = keymapFn + (code to action)
-                                        } else {
-                                            keymapBase = keymapBase + (code to action)
-                                        }
-                                    },
-                                    onResetCurrentLayer = {
-                                        if (activeLayer == "Fn") keymapFn = emptyMap() else keymapBase = emptyMap()
-                                    },
-                                    macros = macros,
-                                    onUpdateMacros = { macros = it },
-                                    isBusy = isBusy,
-                                    onSetBusy = { isBusy = it }
-                                )
+                                        },
+                                        onKeyRightClick = { code -> selectedKeycode = code },
+                                        activeLayer = activeLayer,
+                                        onSelectLayer = { activeLayer = it },
+                                        paintTool = paintTool,
+                                        onSelectPaintTool = { paintTool = it },
+                                        primaryColor = primaryColor,
+                                        onSelectPrimaryColor = { primaryColor = it },
+                                        keymapBase = keymapBase,
+                                        keymapFn = keymapFn,
+                                        onAssignKeyAction = { code, action ->
+                                            if (activeLayer == "Fn") {
+                                                keymapFn = keymapFn + (code to action)
+                                            } else {
+                                                keymapBase = keymapBase + (code to action)
+                                            }
+                                        },
+                                        onResetCurrentLayer = {
+                                            if (activeLayer == "Fn") keymapFn = emptyMap() else keymapBase = emptyMap()
+                                        },
+                                        macros = macros,
+                                        onUpdateMacros = { macros = it },
+                                        isBusy = isBusy,
+                                        onSetBusy = { isBusy = it }
+                                    )
+                                }
                             }
-                        }
 
-                        AppDestination.APP_SETTINGS -> AppSettingsWorkspace(
-                            drivers = registeredDrivers,
-                            logCount = logs.size,
-                            onOpenHexConsole = { showHexConsoleDialog = true },
-                            onClearLogs = { usbHostManager.clearLogs() }
-                        )
+                            AppDestination.APP_SETTINGS -> AppSettingsWorkspace(
+                                appLanguage = appLanguage,
+                                onSelectLanguage = { newLang ->
+                                    appLanguage = newLang
+                                    AppLanguageStore.save(context, newLang)
+                                },
+                                drivers = registeredDrivers,
+                                logCount = logs.size,
+                                onOpenHexConsole = { showHexConsoleDialog = true },
+                                onClearLogs = { usbHostManager.clearLogs() }
+                            )
+                        }
                     }
                 }
             }
         }
-    }
 
-    // Snapshot Flash Confirmation Dialog
-    pendingWriteSnapshot?.let { snap ->
-        AlertDialog(
-            onDismissRequest = { pendingWriteSnapshot = null },
-            containerColor = StudioColors.Panel,
-            title = { Text("Confirm Onboard Snapshot Flash", color = StudioColors.TextPrimary) },
-            text = {
-                Text(
-                    "Write configuration snapshot '${snap.modelId}' (${snap.rawBlocks.keys.joinToString()}) " +
-                        "to ${selectedDriver.profile.name} (${activeLinkRole.label})?",
-                    color = StudioColors.TextSecondary
-                )
-            },
-            confirmButton = {
-                PrimaryActionButton(
-                    text = "Flash Now",
-                    onClick = {
-                        val toWrite = snap
-                        pendingWriteSnapshot = null
-                        isBusy = true
-                        scope.launch {
-                            try {
-                                val ok = withContext(Dispatchers.IO) {
-                                    selectedDriver.writeConfig(usbHostManager, activeLinkRole, toWrite)
-                                }
-                                usbHostManager.log(
-                                    if (ok) LogLevel.INFO else LogLevel.WARN,
-                                    if (ok) "Snapshot flash completed." else "Snapshot flash did not complete."
-                                )
-                            } catch (e: Exception) {
-                                usbHostManager.log(LogLevel.ERROR, "Snapshot flash error: ${e.message}")
-                            } finally {
-                                isBusy = false
-                            }
-                        }
-                    }
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingWriteSnapshot = null }) {
-                    Text("Cancel", color = StudioColors.TextSecondary)
-                }
-            }
-        )
-    }
-
-    // Restore Defaults / Factory Reset Dialog
-    if (showRestoreDefaultDialog) {
-        AlertDialog(
-            onDismissRequest = { showRestoreDefaultDialog = false },
-            containerColor = StudioColors.Panel,
-            title = { Text("Restore Device Defaults", color = StudioColors.TextPrimary) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Snapshot Flash Confirmation Dialog
+        pendingWriteSnapshot?.let { snap ->
+            AlertDialog(
+                onDismissRequest = { pendingWriteSnapshot = null },
+                containerColor = StudioColors.Panel,
+                title = { Text(s.dlgFlashTitle, color = StudioColors.TextPrimary) },
+                text = {
+                    val roleLabel = if (activeLinkRole == LinkRole.USB) s.statusUsbWired else s.statusWireless24G
                     Text(
-                        "Reset onboard keymap, lighting effects, and device settings on ${selectedDriver.profile.name}?",
+                        s.dlgFlashBodyFmt(
+                            snap.modelId,
+                            snap.rawBlocks.keys.joinToString(),
+                            selectedDriver.profile.name,
+                            roleLabel
+                        ),
                         color = StudioColors.TextSecondary
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { fullFactoryReset = !fullFactoryReset }
-                    ) {
-                        Checkbox(
-                            checked = fullFactoryReset,
-                            onCheckedChange = { fullFactoryReset = it }
-                        )
-                        Text(
-                            "Full Factory Reset (also clear Per-Key RGB & Side Bar)",
-                            fontSize = 13.sp,
-                            color = StudioColors.TextPrimary
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                PrimaryActionButton(
-                    text = "Restore",
-                    onClick = {
-                        val factory = fullFactoryReset
-                        showRestoreDefaultDialog = false
-                        isBusy = true
-                        scope.launch {
-                            try {
-                                val ok = withContext(Dispatchers.IO) {
-                                    selectedDriver.restoreDefaults(usbHostManager, activeLinkRole, factory)
+                },
+                confirmButton = {
+                    PrimaryActionButton(
+                        text = s.dlgFlashConfirm,
+                        onClick = {
+                            val toWrite = snap
+                            pendingWriteSnapshot = null
+                            isBusy = true
+                            scope.launch {
+                                try {
+                                    val ok = withContext(Dispatchers.IO) {
+                                        selectedDriver.writeConfig(usbHostManager, activeLinkRole, toWrite)
+                                    }
+                                    usbHostManager.log(
+                                        if (ok) LogLevel.INFO else LogLevel.WARN,
+                                        if (ok) "Snapshot flash completed." else "Snapshot flash did not complete."
+                                    )
+                                } catch (e: Exception) {
+                                    usbHostManager.log(LogLevel.ERROR, "Snapshot flash error: ${e.message}")
+                                } finally {
+                                    isBusy = false
                                 }
-                                usbHostManager.log(
-                                    if (ok) LogLevel.INFO else LogLevel.WARN,
-                                    if (ok) "Restored defaults (factory=$factory)." else "Restore defaults unavailable."
-                                )
-                            } catch (e: Exception) {
-                                usbHostManager.log(LogLevel.ERROR, "Restore error: ${e.message}")
-                            } finally {
-                                isBusy = false
                             }
                         }
+                    )
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingWriteSnapshot = null }) {
+                        Text(s.commonCancel, color = StudioColors.TextSecondary)
                     }
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = { showRestoreDefaultDialog = false }) {
-                    Text("Cancel", color = StudioColors.TextSecondary)
                 }
-            }
-        )
-    }
+            )
+        }
 
-    // Raw Hex & Packet Debugger Modal (preserves 100% of Dev HID Console & Packet Decoder)
-    if (showHexConsoleDialog) {
-        HexConsoleModal(
-            activeDriver = selectedDriver,
-            usbHostManager = usbHostManager,
-            isConnected = connectedState != null,
-            isBusy = isBusy,
-            onSetBusy = { isBusy = it },
-            logs = logs,
-            onCopyLogs = {
-                clipboard.setText(AnnotatedString(usbHostManager.formatLogsForClipboard()))
-                Toast.makeText(context, "Copied ${logs.size} log lines", Toast.LENGTH_SHORT).show()
-            },
-            onClearLogs = { usbHostManager.clearLogs() },
-            onDismiss = { showHexConsoleDialog = false }
-        )
+        // Restore Defaults / Factory Reset Dialog
+        if (showRestoreDefaultDialog) {
+            AlertDialog(
+                onDismissRequest = { showRestoreDefaultDialog = false },
+                containerColor = StudioColors.Panel,
+                title = { Text(s.dlgRestoreTitle, color = StudioColors.TextPrimary) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            s.dlgRestoreBodyFmt(selectedDriver.profile.name),
+                            color = StudioColors.TextSecondary
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.clickable { fullFactoryReset = !fullFactoryReset }
+                        ) {
+                            Checkbox(
+                                checked = fullFactoryReset,
+                                onCheckedChange = { fullFactoryReset = it }
+                            )
+                            Text(
+                                s.dlgFullFactoryCheck,
+                                fontSize = 13.sp,
+                                color = StudioColors.TextPrimary
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    PrimaryActionButton(
+                        text = s.dlgRestoreConfirm,
+                        onClick = {
+                            val factory = fullFactoryReset
+                            showRestoreDefaultDialog = false
+                            isBusy = true
+                            scope.launch {
+                                try {
+                                    val ok = withContext(Dispatchers.IO) {
+                                        selectedDriver.restoreDefaults(usbHostManager, activeLinkRole, factory)
+                                    }
+                                    usbHostManager.log(
+                                        if (ok) LogLevel.INFO else LogLevel.WARN,
+                                        if (ok) "Restored defaults (factory=$factory)." else "Restore defaults unavailable."
+                                    )
+                                } catch (e: Exception) {
+                                    usbHostManager.log(LogLevel.ERROR, "Restore error: ${e.message}")
+                                } finally {
+                                    isBusy = false
+                                }
+                            }
+                        }
+                    )
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRestoreDefaultDialog = false }) {
+                        Text(s.commonCancel, color = StudioColors.TextSecondary)
+                    }
+                }
+            )
+        }
+
+        // Raw Hex & Packet Debugger Modal
+        if (showHexConsoleDialog) {
+            HexConsoleModal(
+                activeDriver = selectedDriver,
+                usbHostManager = usbHostManager,
+                isConnected = connectedState != null,
+                isBusy = isBusy,
+                onSetBusy = { isBusy = it },
+                logs = logs,
+                onCopyLogs = {
+                    clipboard.setText(AnnotatedString(usbHostManager.formatLogsForClipboard()))
+                    Toast.makeText(context, s.toastCopiedLogsFmt(logs.size), Toast.LENGTH_SHORT).show()
+                },
+                onClearLogs = { usbHostManager.clearLogs() },
+                onDismiss = { showHexConsoleDialog = false }
+            )
+        }
     }
 }
 
 @Composable
 private fun AppSettingsWorkspace(
+    appLanguage: AppLanguage,
+    onSelectLanguage: (AppLanguage) -> Unit,
     drivers: List<DeviceDriver>,
     logCount: Int,
     onOpenHexConsole: () -> Unit,
     onClearLogs: () -> Unit
 ) {
+    val s = I18n.S
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -708,32 +728,48 @@ private fun AppSettingsWorkspace(
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         PageHeader(
-            title = "Application Settings",
-            subtitle = "Desktop / Samsung DeX environment & registered protocol modules",
-            category = "Preferences"
+            title = s.settingsPageTitle,
+            subtitle = s.settingsPageSubtitle,
+            category = s.settingsCategory
         )
 
-        SettingsCard(title = "Interface & Display") {
-            SettingRow(label = "Theme", description = "Dark desktop peripheral theme") {
-                Text("Dark (#0B0D12)", fontSize = 13.sp, color = StudioColors.TextPrimary)
-            }
-            SettingRow(label = "Brand Accent", description = "Active navigation, focus & primary actions") {
-                Text("AULA Ember (#FF5A1F)", fontSize = 13.sp, color = StudioColors.PrimaryLight)
-            }
-            SettingRow(label = "Window Mode", description = "Optimized for Samsung DeX & external monitors") {
-                Text("Desktop Multi-Pane", fontSize = 13.sp, color = StudioColors.TextSecondary)
+        // Language Selector Card (Section 2 specification)
+        SettingsCard(title = s.settingsLanguageCardTitle) {
+            SettingRow(
+                label = s.settingsLanguageLabel,
+                description = s.settingsLanguageDesc
+            ) {
+                StudioSelect(
+                    options = AppLanguage.entries.map { lang -> lang to lang.selectorLabel },
+                    selected = appLanguage,
+                    onSelect = onSelectLanguage,
+                    minWidth = 190.dp
+                )
             }
         }
 
-        SettingsCard(title = "Registered Protocol Drivers (${drivers.size})") {
+        SettingsCard(title = s.settingsInterfaceTitle) {
+            SettingRow(label = s.settingsThemeLabel, description = s.settingsThemeDesc) {
+                Text(s.settingsThemeValue, fontSize = 13.sp, color = StudioColors.TextPrimary)
+            }
+            SettingRow(label = s.settingsAccentLabel, description = s.settingsAccentDesc) {
+                Text(s.settingsAccentValue, fontSize = 13.sp, color = StudioColors.PrimaryLight)
+            }
+            SettingRow(label = s.settingsWindowModeLabel, description = s.settingsWindowModeDesc) {
+                Text(s.settingsWindowModeValue, fontSize = 13.sp, color = StudioColors.TextSecondary)
+            }
+        }
+
+        SettingsCard(title = s.settingsDriversTitle(drivers.size)) {
             drivers.forEach { drv ->
                 val p = drv.profile
+                val kindLabel = if (p.kind == DeviceKind.MOUSE) s.deviceKindMouse else s.deviceKindKeyboard
                 SettingRow(
                     label = "${p.brand} ${p.name}",
-                    description = "${p.kind.label} · Protocol ${p.protocolName}"
+                    description = s.settingsDriverDescFmt(kindLabel, p.protocolName)
                 ) {
                     Text(
-                        text = if (p.verified) "Verified" else "Stub Foundation",
+                        text = if (p.verified) s.statusVerified else s.statusStubFoundation,
                         fontSize = 12.sp,
                         color = if (p.verified) StudioColors.AccentGreen else StudioColors.AccentAmber
                     )
@@ -741,10 +777,10 @@ private fun AppSettingsWorkspace(
             }
         }
 
-        SettingsCard(title = "Diagnostics & Packet Logs ($logCount entries)") {
+        SettingsCard(title = s.settingsDiagnosticsTitle(logCount)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryActionButton(text = "Open Raw Hex Console", onClick = onOpenHexConsole)
-                SecondaryActionButton(text = "Clear Logs", enabled = logCount > 0, onClick = onClearLogs)
+                SecondaryActionButton(text = s.devOpenHexConsoleBtn, onClick = onOpenHexConsole)
+                SecondaryActionButton(text = s.settingsClearLogsBtn, enabled = logCount > 0, onClick = onClearLogs)
             }
         }
     }
@@ -763,6 +799,7 @@ private fun HexConsoleModal(
     onClearLogs: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val s = I18n.S
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -810,25 +847,28 @@ private fun HexConsoleModal(
                 ) {
                     Column {
                         Text(
-                            text = "Raw Hex Debugger & Packet Console",
+                            text = s.hexModalTitle,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = StudioColors.TextPrimary
                         )
                         Text(
-                            text = "Active Decoder: ${activeDriver.profile.brand} ${activeDriver.profile.name} (${activeDriver.profile.protocolName})",
+                            text = s.hexModalSubtitleFmt(
+                                activeDriver.profile.brand,
+                                activeDriver.profile.name,
+                                activeDriver.profile.protocolName
+                            ),
                             fontSize = 12.sp,
                             color = StudioColors.TextSecondary
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = StudioColors.TextSecondary)
+                        Icon(Icons.Default.Close, contentDescription = s.commonClose, tint = StudioColors.TextSecondary)
                     }
                 }
 
                 HorizontalDivider(color = StudioColors.Border)
 
-                // Raw TX Builder Row
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -842,7 +882,7 @@ private fun HexConsoleModal(
 
                     if (presets.isNotEmpty()) {
                         StudioSelect(
-                            options = presets.map { it to it.title },
+                            options = presets.map { it to s.trDynamic(it.title) },
                             selected = selectedPreset ?: presets.first(),
                             onSelect = { preset ->
                                 selectedPreset = preset
@@ -857,7 +897,7 @@ private fun HexConsoleModal(
                     OutlinedTextField(
                         value = reportIdHex,
                         onValueChange = { if (it.length <= 4) reportIdHex = it.uppercase() },
-                        label = { Text("rId (hex)") },
+                        label = { Text(s.hexReportIdLabel) },
                         singleLine = true,
                         modifier = Modifier.width(110.dp)
                     )
@@ -871,14 +911,14 @@ private fun HexConsoleModal(
                     OutlinedTextField(
                         value = rawHexInput,
                         onValueChange = { rawHexInput = it },
-                        label = { Text("Raw Hex Payload") },
+                        label = { Text(s.hexPayloadLabel) },
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         minLines = 2,
                         maxLines = 3,
                         modifier = Modifier.weight(1f)
                     )
                     PrimaryActionButton(
-                        text = "Send TX",
+                        text = s.hexSendTxBtn,
                         icon = Icons.Default.Send,
                         enabled = isConnected && !isBusy,
                         onClick = {
@@ -914,14 +954,13 @@ private fun HexConsoleModal(
                     )
                 }
 
-                // Live Log Toolbar + Output Area
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "LIVE PACKET STREAM (${logs.size})",
+                        text = s.hexLiveStreamHeader(logs.size),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.8.sp,
@@ -929,13 +968,13 @@ private fun HexConsoleModal(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SecondaryActionButton(
-                            text = "Copy",
+                            text = s.commonCopy,
                             icon = Icons.Default.ContentCopy,
                             enabled = logs.isNotEmpty(),
                             onClick = onCopyLogs
                         )
                         SecondaryActionButton(
-                            text = "Clear",
+                            text = s.commonClear,
                             icon = Icons.Default.Clear,
                             enabled = logs.isNotEmpty(),
                             onClick = onClearLogs
@@ -952,7 +991,7 @@ private fun HexConsoleModal(
                 ) {
                     if (logs.isEmpty()) {
                         Text(
-                            text = "No TX/RX packets recorded yet.",
+                            text = s.hexEmptyLogs,
                             fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace,
                             color = StudioColors.TextMuted

@@ -1,6 +1,5 @@
 package com.aula.devicestudio.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,19 +9,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,13 +28,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aula.devicestudio.protocol.DeviceDriver
 import com.aula.devicestudio.protocol.LinkRole
 import com.aula.devicestudio.protocol.s75pro.S75ProDriver
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
+import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.model.PaintTool
 import com.aula.devicestudio.ui.theme.StudioColors
 import com.aula.devicestudio.usb.LogLevel
@@ -64,7 +58,7 @@ private val LIGHTING_SWATCHES = listOf(
 )
 
 /**
- * Keyboard Tab 2 — Lighting Workspace (Section 8).
+ * Keyboard Tab 2 — Lighting Workspace (Section 8), localized via I18n.S.
  * Preserves real S75ProDriver.applyLighting, applyBarLight, and applyPerKeyColors connections.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -89,6 +83,7 @@ fun LightingPanel(
     onSetBusy: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = I18n.S
     var selectedMode by remember {
         mutableStateOf(
             S75ProProfile.LIGHT_MODES.firstOrNull { it.mode == 11 }
@@ -103,7 +98,7 @@ fun LightingPanel(
     }
     var brightness by remember { mutableStateOf(5) }
     var speed by remember { mutableStateOf(3) }
-    var direction by remember { mutableStateOf(0) } // 0 = Right/Forward, 1 = Left/Reverse
+    var direction by remember { mutableStateOf(0) }
     var colorful by remember(selectedMode.mode) {
         mutableStateOf(selectedMode.mode in listOf(6, 8, 11, 12, 13))
     }
@@ -116,7 +111,6 @@ fun LightingPanel(
         leftWeight = 1.35f,
         rightWeight = 1f,
         leftContent = {
-            // 1. Live Interactive Keyboard Preview
             KeyboardView(
                 perKeyColors = perKeyColors,
                 selectedKeys = selectedKeys,
@@ -130,19 +124,18 @@ fun LightingPanel(
                 modifier = modifier
             )
 
-            // 2. Per-Key RGB Canvas Controls
             SettingsCard(
-                title = "Per-Key RGB Customization",
-                subtitle = "${perKeyColors.size} / 80 keys painted in custom buffer",
+                title = s.lightPerKeyTitle,
+                subtitle = s.lightPerKeySubtitle(perKeyColors.size),
                 headerRight = {
                     SecondaryActionButton(
-                        text = "Clear All",
+                        text = s.lightClearAll,
                         icon = Icons.Default.DeleteOutline,
                         enabled = perKeyColors.isNotEmpty() && !isBusy,
                         onClick = { onUpdatePerKeyColors(emptyMap()) }
                     )
                     PrimaryActionButton(
-                        text = "Apply Per-Key RGB",
+                        text = s.lightApplyPerKey,
                         icon = Icons.Default.Save,
                         enabled = isOnline && !isBusy,
                         onClick = {
@@ -172,11 +165,11 @@ fun LightingPanel(
                 }
             ) {
                 SettingRow(
-                    label = "Canvas Paint Tool",
-                    description = "Use Brush or Fill All to paint keys directly on the keyboard preview above"
+                    label = s.lightPaintToolLabel,
+                    description = s.lightPaintToolDesc
                 ) {
                     SegmentedControl(
-                        options = PaintTool.entries.map { it to it.label },
+                        options = PaintTool.entries.map { it to it.localizedLabel(s) },
                         selected = paintTool,
                         onSelect = onSelectPaintTool
                     )
@@ -184,21 +177,20 @@ fun LightingPanel(
             }
         },
         rightContent = {
-            // 3. Effects Selector & Main Lighting Controls
             SettingsCard(
-                title = "Lighting Effect & Parameters",
-                subtitle = "19 built-in hardware effects + Off"
+                title = s.lightEffectsTitle,
+                subtitle = s.lightEffectsSubtitle
             ) {
                 StudioSelect(
-                    label = "Effect Mode",
-                    options = S75ProProfile.LIGHT_MODES.map { it to "${it.mode}. ${it.name}" },
+                    label = s.lightEffectModeLabel,
+                    options = S75ProProfile.LIGHT_MODES.map { it to "${it.mode}. ${s.trDynamic(it.name)}" },
                     selected = selectedMode,
                     onSelect = { selectedMode = it },
                     minWidth = 190.dp
                 )
 
                 StudioSlider(
-                    label = "Brightness",
+                    label = s.lightBrightnessLabel,
                     valueText = "$brightness / 10",
                     value = brightness.toFloat(),
                     onValueChange = { brightness = it.roundToInt().coerceIn(0, 10) },
@@ -208,7 +200,7 @@ fun LightingPanel(
                 )
 
                 StudioSlider(
-                    label = "Animation Speed",
+                    label = s.lightSpeedLabel,
                     valueText = "$speed / 10",
                     value = speed.toFloat(),
                     onValueChange = { speed = it.roundToInt().coerceIn(0, 10) },
@@ -217,9 +209,9 @@ fun LightingPanel(
                     enabled = supportsSpeed
                 )
 
-                SettingRow(label = "Direction", description = "Wave / sweep travel direction") {
+                SettingRow(label = s.lightDirectionLabel, description = s.lightDirectionDesc) {
                     SegmentedControl(
-                        options = listOf(0 to "Left → Right", 1 to "Right → Left"),
+                        options = listOf(0 to s.lightDirLeftToRight, 1 to s.lightDirRightToLeft),
                         selected = direction,
                         onSelect = { direction = it },
                         enabled = supportsSpeed
@@ -228,10 +220,9 @@ fun LightingPanel(
 
                 HorizontalDivider(color = StudioColors.Border)
 
-                // Color & Effect-Specific Settings
                 StudioToggle(
-                    label = "Rainbow / Multicolor Cycle",
-                    description = "Override static RGB color with spectrum cycling",
+                    label = s.lightRainbowLabel,
+                    description = s.lightRainbowDesc,
                     checked = colorful,
                     onCheckedChange = { colorful = it },
                     enabled = selectedMode.mode != 0
@@ -244,7 +235,7 @@ fun LightingPanel(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Active Color Swatch",
+                            text = s.lightActiveSwatchLabel,
                             fontSize = 12.sp,
                             color = StudioColors.TextSecondary
                         )
@@ -286,7 +277,7 @@ fun LightingPanel(
                 }
 
                 PrimaryActionButton(
-                    text = "Apply Effect to Keyboard",
+                    text = s.lightApplyEffectBtn,
                     icon = Icons.Default.Bolt,
                     enabled = isOnline && !isBusy,
                     onClick = {
@@ -322,19 +313,20 @@ fun LightingPanel(
                 )
             }
 
-            // 4. Effect-Specific / Side Bar Light Strip Card
             SettingsCard(
-                title = "Side Light Bar",
-                subtitle = "Independent chassis accent bar mode"
+                title = s.lightSideBarTitle,
+                subtitle = s.lightSideBarSubtitle
             ) {
                 StudioSelect(
-                    label = "Side Bar Effect",
-                    options = S75ProProfile.BAR_MODES.map { b -> b to "%s (0x%02X)".format(b.name, b.mode) },
+                    label = s.lightSideBarEffectLabel,
+                    options = S75ProProfile.BAR_MODES.map { b ->
+                        b to "%s (0x%02X)".format(s.trDynamic(b.name), b.mode)
+                    },
                     selected = selectedBarMode,
                     onSelect = { selectedBarMode = it }
                 )
                 SecondaryActionButton(
-                    text = "Apply Side Bar Mode",
+                    text = s.lightApplySideBarBtn,
                     enabled = isOnline && !isBusy,
                     onClick = {
                         onSetBusy(true)

@@ -7,9 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,12 +33,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aula.devicestudio.protocol.DeviceDriver
 import com.aula.devicestudio.protocol.LinkRole
 import com.aula.devicestudio.protocol.s75pro.S75ProDriver
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
+import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.theme.StudioColors
 import com.aula.devicestudio.usb.LogLevel
 import com.aula.devicestudio.usb.UsbHostManager
@@ -51,9 +51,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
- * Keyboard Tab 5 — TFT Screen / LCD Manager (Section 8).
- * Preserves real S75ProDriver.syncTime, uploadScreen (test RGB565 frame), and applySettings brightness,
- * while clearly marking GIF/Image file decoder & media library persistence as UI Foundation.
+ * Keyboard Tab 5 — TFT Screen / LCD Manager (Section 8), localized via I18n.S.
  */
 @Composable
 fun ScreenPanel(
@@ -67,9 +65,10 @@ fun ScreenPanel(
     onPlaceholderNotice: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = I18n.S
     var screenBrightness by remember { mutableStateOf(5) }
     var activeSlot by remember { mutableStateOf(1) }
-    var fitMode by remember { mutableStateOf(0) } // 0 = Cover, 1 = Fit
+    var fitMode by remember { mutableStateOf(0) }
     var uploadProgress by remember { mutableFloatStateOf(0f) }
     var isUploading by remember { mutableStateOf(false) }
     var uploadStatusText by remember { mutableStateOf<String?>(null) }
@@ -78,10 +77,9 @@ fun ScreenPanel(
         leftWeight = 1f,
         rightWeight = 1.25f,
         leftContent = {
-            // 1. TFT 1.14" 135x240 Preview Card + Preview Mode Controls
             SettingsCard(
-                title = "TFT Display Preview",
-                subtitle = "1.14\" IPS · 135 × 240 px · RGB565",
+                title = s.screenPreviewTitle,
+                subtitle = s.screenPreviewSubtitle,
                 modifier = modifier
             ) {
                 Box(
@@ -118,13 +116,13 @@ fun ScreenPanel(
                                 color = StudioColors.TextPrimary
                             )
                             Text(
-                                text = "SLOT $activeSlot · 135×240",
+                                text = s.screenSlotFmt(activeSlot),
                                 fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = StudioColors.PrimaryLight
                             )
                             Text(
-                                text = if (fitMode == 0) "Scale: Cover" else "Scale: Contain",
+                                text = if (fitMode == 0) s.screenScaleCover else s.screenScaleContain,
                                 fontSize = 9.sp,
                                 color = StudioColors.TextMuted
                             )
@@ -132,17 +130,17 @@ fun ScreenPanel(
                     }
                 }
 
-                SettingRow(label = "Preview Target Slot") {
+                SettingRow(label = s.screenTargetSlotLabel) {
                     SegmentedControl(
-                        options = listOf(1 to "Slot 1", 2 to "Slot 2"),
+                        options = listOf(1 to s.screenSlot1, 2 to s.screenSlot2),
                         selected = activeSlot,
                         onSelect = { activeSlot = it }
                     )
                 }
 
-                SettingRow(label = "Aspect Scaling") {
+                SettingRow(label = s.screenAspectLabel) {
                     SegmentedControl(
-                        options = listOf(0 to "Cover", 1 to "Fit"),
+                        options = listOf(0 to s.screenCover, 1 to s.screenFit),
                         selected = fitMode,
                         onSelect = { fitMode = it }
                     )
@@ -151,7 +149,7 @@ fun ScreenPanel(
                 HorizontalDivider(color = StudioColors.Border)
 
                 StudioSlider(
-                    label = "Screen Brightness",
+                    label = s.screenBrightnessLabel,
                     valueText = "$screenBrightness / 10",
                     value = screenBrightness.toFloat(),
                     onValueChange = { screenBrightness = it.roundToInt().coerceIn(0, 10) },
@@ -161,7 +159,7 @@ fun ScreenPanel(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SecondaryActionButton(
-                        text = "Apply Brightness",
+                        text = s.screenApplyBrightnessBtn,
                         enabled = isOnline && !isBusy,
                         onClick = {
                             val s75 = driver as? S75ProDriver ?: return@SecondaryActionButton
@@ -187,7 +185,7 @@ fun ScreenPanel(
                     )
 
                     PrimaryActionButton(
-                        text = "Sync Clock",
+                        text = s.screenSyncClockBtn,
                         icon = Icons.Default.AccessTime,
                         enabled = isOnline && !isBusy,
                         onClick = {
@@ -212,10 +210,9 @@ fun ScreenPanel(
             }
         },
         rightContent = {
-            // 2. Upload Area (Real RGB565 Test Frame Upload + Placeholder File Picker)
             SettingsCard(
-                title = "Frame & Animation Upload",
-                subtitle = "Max 141 frames · 4096-byte USB Interrupt chunks · Min 30ms frame delay"
+                title = s.screenUploadCardTitle,
+                subtitle = s.screenUploadCardSubtitle
             ) {
                 if (isUploading) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -233,14 +230,15 @@ fun ScreenPanel(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PrimaryActionButton(
-                        text = "Upload RGB565 Test Frame",
+                        text = s.screenUploadTestBtn,
                         icon = Icons.Default.Upload,
                         enabled = isOnline && !isBusy && !isUploading && linkRole == LinkRole.USB,
                         onClick = {
                             val s75 = driver as? S75ProDriver ?: return@PrimaryActionButton
                             isUploading = true
                             uploadProgress = 0f
-                            uploadStatusText = "Preparing 135×240 RGB565 frame…"
+                            uploadStatusText = s.screenPreparingFrame
+                            val fmtProgress = s.screenUploadingProgressFmt
                             onSetBusy(true)
                             scope.launch {
                                 try {
@@ -263,7 +261,7 @@ fun ScreenPanel(
                                         val ok = s75.uploadScreen(usbHostManager, listOf(frame), slot = activeSlot) { done, total ->
                                             val p = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
                                             uploadProgress = p
-                                            uploadStatusText = "Uploading: %d / %d chunks (%d%%)".format(done, total, (p * 100).toInt())
+                                            uploadStatusText = fmtProgress(done, total, (p * 100).toInt())
                                         }
                                         usbHostManager.log(
                                             if (ok) LogLevel.INFO else LogLevel.WARN,
@@ -281,13 +279,12 @@ fun ScreenPanel(
                         modifier = Modifier.weight(1f)
                     )
 
-                    // TODO(Phase-ScreenMedia): Wire Android Photo Picker + GIF frame decoder -> S75ProProfile.rgbaToRgb565
                     SecondaryActionButton(
-                        text = "Choose Image / GIF (TODO)",
+                        text = s.screenChooseMediaBtn,
                         icon = Icons.Default.Image,
                         enabled = false,
                         onClick = {
-                            onPlaceholderNotice("Image/GIF decoder chưa tích hợp trong giai đoạn UI Foundation.")
+                            onPlaceholderNotice(s.screenChooseMediaNotice)
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -295,24 +292,23 @@ fun ScreenPanel(
 
                 if (linkRole == LinkRole.DONGLE) {
                     Text(
-                        text = "Note: Bulk TFT frame upload requires USB Wired mode (aula04 4KB chunks).",
+                        text = s.screenUsbRequiredNote,
                         fontSize = 11.sp,
                         color = StudioColors.AccentAmber
                     )
                 }
             }
 
-            // 3. Image / GIF Library & Media Management Area (UI Foundation Shell)
             SettingsCard(
-                title = "Image / GIF Library & Media Slots",
-                subtitle = "Local media management workspace",
-                headerRight = { UnintegratedBadge("UI Shell · Chưa nối Media Library") }
+                title = s.screenLibraryTitle,
+                subtitle = s.screenLibrarySubtitle,
+                headerRight = { UnintegratedBadge(s.screenLibraryUnintegrated) }
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    listOf("Slot 1 · System Status", "Slot 2 · Custom Art", "Library · Empty").forEachIndexed { idx, label ->
+                    listOf(s.screenLibSlot1, s.screenLibSlot2, s.screenLibEmpty).forEachIndexed { idx, label ->
                         Surface(
                             modifier = Modifier.weight(1f),
                             color = StudioColors.InputBg,
@@ -336,7 +332,9 @@ fun ScreenPanel(
                                 Text(
                                     text = label,
                                     fontSize = 11.sp,
-                                    color = StudioColors.TextSecondary
+                                    color = StudioColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

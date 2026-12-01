@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.aula.devicestudio.protocol.DeviceDriver
 import com.aula.devicestudio.protocol.DeviceInfoResult
 import com.aula.devicestudio.protocol.LinkRole
+import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.model.AppDestination
 import com.aula.devicestudio.ui.theme.StudioColors
 import com.aula.devicestudio.usb.UsbConnectionState
@@ -106,7 +107,7 @@ fun Sidebar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "DEVICES",
+                        text = I18n.S.navDevicesSection,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 1.sp,
@@ -118,7 +119,7 @@ fun Sidebar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
-                            contentDescription = "Rescan devices",
+                            contentDescription = I18n.S.sidebarRescanTooltip,
                             tint = StudioColors.TextMuted,
                             modifier = Modifier.size(14.dp)
                         )
@@ -177,11 +178,15 @@ fun Sidebar(
             ) {
                 if (!collapsed) {
                     Text(
-                        text = if (discoveredDevices.isEmpty()) "No USB OTG detected"
-                        else "${discoveredDevices.size} USB OTG attached",
+                        text = if (discoveredDevices.isEmpty()) I18n.S.sidebarNoUsbOtg
+                        else I18n.S.sidebarUsbOtgCount(discoveredDevices.size),
                         fontSize = 11.sp,
                         color = StudioColors.TextMuted,
-                        modifier = Modifier.padding(start = 6.dp)
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 6.dp, end = 4.dp)
                     )
                 }
                 IconButton(
@@ -190,7 +195,7 @@ fun Sidebar(
                 ) {
                     Icon(
                         imageVector = if (collapsed) Icons.Default.Menu else Icons.AutoMirrored.Filled.MenuOpen,
-                        contentDescription = "Toggle Sidebar",
+                        contentDescription = I18n.S.sidebarToggleTooltip,
                         tint = StudioColors.TextSecondary,
                         modifier = Modifier.size(17.dp)
                     )
@@ -245,14 +250,14 @@ private fun SidebarHomeRow(
             }
             Icon(
                 imageVector = Icons.Default.Home,
-                contentDescription = "Home",
+                contentDescription = I18n.S.navHome,
                 tint = if (selected) StudioColors.Primary else StudioColors.TextSecondary,
                 modifier = Modifier.size(18.dp)
             )
             if (!collapsed) {
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = "Home",
+                    text = I18n.S.navHome,
                     fontSize = 13.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (selected) StudioColors.TextPrimary else StudioColors.TextSecondary
@@ -390,11 +395,13 @@ private fun SidebarDeviceItem(
                         Text(
                             text = when {
                                 isOnline -> if (linkRole == LinkRole.DONGLE) "2.4G" else "USB"
-                                isPluggedUnclaimed -> "Tap to claim"
-                                else -> "Offline"
+                                isPluggedUnclaimed -> I18n.S.statusTapToClaim
+                                else -> I18n.S.statusOffline
                             },
                             fontSize = 11.sp,
-                            color = statusTint
+                            color = statusTint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         if (batteryPercent != null) {
                             Spacer(Modifier.weight(1f))

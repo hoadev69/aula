@@ -33,6 +33,7 @@ import com.aula.devicestudio.protocol.DeviceDriver
 import com.aula.devicestudio.protocol.DeviceInfoResult
 import com.aula.devicestudio.protocol.LinkRole
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
+import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.model.KeyboardTab
 import com.aula.devicestudio.ui.model.PaintTool
 import com.aula.devicestudio.ui.model.UserMacro
@@ -43,7 +44,8 @@ import kotlinx.coroutines.CoroutineScope
 import java.io.File
 
 /**
- * Dedicated 7-tab Keyboard UI Shell (Overview, Lighting, Keys, Macros, Screen, Configuration, Device) — Section 8.
+ * Dedicated 7-tab Keyboard UI Shell (Overview, Lighting, Keys, Macros, Screen, Configuration, Device) — Section 8,
+ * fully localized via I18n.S.
  */
 @Composable
 fun KeyboardShell(
@@ -91,12 +93,13 @@ fun KeyboardShell(
     onSetBusy: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = I18n.S
     val connected = connectionState as? UsbConnectionState.Connected
     val isOnline = connected?.device?.matchedDriver?.profile?.id == driver.profile.id
     val linkRole = connected?.device?.linkRole ?: LinkRole.USB
 
-    val navTabs = remember {
-        KeyboardTab.entries.map { NavTabItem(id = it, title = it.title, icon = it.icon) }
+    val navTabs = remember(s) {
+        KeyboardTab.entries.map { NavTabItem(id = it, title = it.localizedTitle(s), icon = it.icon) }
     }
 
     Column(
@@ -106,7 +109,6 @@ fun KeyboardShell(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Shared Profile Toolbar
         ProfileToolbar(
             profiles = profiles,
             activeProfileIndex = activeProfileIndex,
@@ -121,14 +123,12 @@ fun KeyboardShell(
             onPlaceholderNotice = onPlaceholderNotice
         )
 
-        // 2. Horizontal Keyboard 7-Tab Bar
         TabNavigation(
             tabs = navTabs,
             selectedTab = selectedTab,
             onSelectTab = onSelectTab
         )
 
-        // 3. Active Keyboard Tab Workspace
         when (selectedTab) {
             KeyboardTab.OVERVIEW -> KeyboardOverviewSection(
                 driver = driver,
@@ -239,13 +239,13 @@ private fun KeyboardOverviewSection(
     isBusy: Boolean,
     onReadDeviceInfo: () -> Unit
 ) {
+    val s = I18n.S
     val p = driver.profile
 
     ContentGrid(
         leftWeight = 1.3f,
         rightWeight = 1f,
         leftContent = {
-            // Hero Card (matching AULA Toolkit Overview.tsx)
             SettingsCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -270,7 +270,7 @@ private fun KeyboardOverviewSection(
                             color = StudioColors.TextPrimary
                         )
                         Text(
-                            text = p.tagline,
+                            text = s.trDynamic(p.tagline),
                             fontSize = 13.sp,
                             color = StudioColors.TextSecondary
                         )
@@ -285,14 +285,14 @@ private fun KeyboardOverviewSection(
                                 charging = deviceInfo?.charging ?: false
                             )
                             StatusBadge(
-                                text = "Protocol: ${p.protocolName}",
+                                text = s.homeProtocolBadge(p.protocolName),
                                 color = StudioColors.TextSecondary
                             )
                         }
 
                         Spacer(Modifier.height(2.dp))
                         SecondaryActionButton(
-                            text = "Refresh Status",
+                            text = s.kbRefreshStatus,
                             icon = Icons.Default.Refresh,
                             enabled = isOnline && !isBusy,
                             onClick = onReadDeviceInfo
@@ -316,7 +316,6 @@ private fun KeyboardOverviewSection(
                 }
             }
 
-            // Live 80-Key Interactive Layout Overview
             KeyboardView(
                 perKeyColors = perKeyColors,
                 selectedKeys = selectedKeys,
@@ -328,35 +327,33 @@ private fun KeyboardOverviewSection(
             )
         },
         rightContent = {
-            // Device Status Summary Cards
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 KbStatusTile(
-                    label = "PER-KEY BUFFER",
+                    label = s.kbPerKeyBufferLabel,
                     value = "${perKeyColors.size} / 80",
-                    sub = "Custom LEDs",
+                    sub = s.kbCustomLedsSub,
                     modifier = Modifier.weight(1f)
                 )
                 KbStatusTile(
-                    label = "KEY REMAPPINGS",
+                    label = s.kbRemappingsLabel,
                     value = "$keymapCount",
-                    sub = "Base + Fn",
+                    sub = s.kbBaseFnSub,
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            // Specifications Card
-            SettingsCard(title = "Specifications") {
+            SettingsCard(title = s.specsTitle) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     p.specs.forEach { (k, v) ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(text = k, fontSize = 12.sp, color = StudioColors.TextMuted)
-                            Text(text = v, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = StudioColors.TextPrimary)
+                            Text(text = s.trDynamic(k), fontSize = 12.sp, color = StudioColors.TextMuted)
+                            Text(text = s.trDynamic(v), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = StudioColors.TextPrimary)
                         }
                         HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.6f))
                     }
@@ -364,7 +361,7 @@ private fun KeyboardOverviewSection(
             }
 
             if (!deviceInfo?.notes.isNullOrEmpty()) {
-                SettingsCard(title = "Device Telemetry") {
+                SettingsCard(title = s.kbTelemetryTitle) {
                     deviceInfo?.notes?.forEach { note ->
                         Text(text = "• $note", fontSize = 12.sp, color = StudioColors.TextSecondary)
                     }

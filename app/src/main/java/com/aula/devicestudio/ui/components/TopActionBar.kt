@@ -36,19 +36,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.theme.StudioColors
 
 /**
- * Shared Desktop ProfileToolbar modeled after AULA Toolkit ProfileBar.tsx (Section 9).
- * - Profile selector
- * - Rename, Create, Duplicate, Delete (UI Foundation placeholders — does not alter profile storage engine)
- * - Import / Export (connected to real ConfigBackupManager JSON import/export)
- * - Optional Quick Backup & Apply actions when real verified driver is online
+ * Shared Desktop ProfileToolbar modeled after AULA Toolkit ProfileBar.tsx (Section 9),
+ * fully localized via I18n.S.
  */
 @Composable
 fun ProfileToolbar(
@@ -65,6 +62,8 @@ fun ProfileToolbar(
     onPlaceholderNotice: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = I18n.S
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = StudioColors.Panel,
@@ -80,7 +79,7 @@ fun ProfileToolbar(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = "PROFILE",
+                text = s.profileLabel,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.8.sp,
@@ -89,36 +88,35 @@ fun ProfileToolbar(
             )
 
             StudioSelect(
-                options = profiles,
+                options = profiles.map { (idx, name) -> idx to s.trDynamic(name) },
                 selected = activeProfileIndex,
                 onSelect = onSelectProfile,
                 minWidth = 156.dp
             )
 
-            // TODO(Phase-ProfileEngine): Wire Rename/Create/Duplicate/Delete once multi-profile persistence is added
             ToolbarGhostIconButton(
                 icon = Icons.Default.Edit,
-                tooltip = "Rename (UI Shell · Chưa nối Profile Engine)",
+                tooltip = s.profileRenameTooltip,
                 enabled = false,
-                onClick = { onPlaceholderNotice("Rename Profile chưa tích hợp trong giai đoạn UI Foundation.") }
+                onClick = { onPlaceholderNotice(s.profileRenameNotice) }
             )
             ToolbarGhostIconButton(
                 icon = Icons.Default.Add,
-                tooltip = "Create Profile (UI Shell · Chưa nối Profile Engine)",
+                tooltip = s.profileCreateTooltip,
                 enabled = false,
-                onClick = { onPlaceholderNotice("Create Profile chưa tích hợp trong giai đoạn UI Foundation.") }
+                onClick = { onPlaceholderNotice(s.profileCreateNotice) }
             )
             ToolbarGhostIconButton(
                 icon = Icons.Default.ContentCopy,
-                tooltip = "Duplicate Profile (UI Shell · Chưa nối Profile Engine)",
+                tooltip = s.profileDuplicateTooltip,
                 enabled = false,
-                onClick = { onPlaceholderNotice("Duplicate Profile chưa tích hợp trong giai đoạn UI Foundation.") }
+                onClick = { onPlaceholderNotice(s.profileDuplicateNotice) }
             )
             ToolbarGhostIconButton(
                 icon = Icons.Default.DeleteOutline,
-                tooltip = "Delete Profile (UI Shell · Chưa nối Profile Engine)",
+                tooltip = s.profileDeleteTooltip,
                 enabled = false,
-                onClick = { onPlaceholderNotice("Delete Profile chưa tích hợp trong giai đoạn UI Foundation.") }
+                onClick = { onPlaceholderNotice(s.profileDeleteNotice) }
             )
 
             Box(
@@ -129,15 +127,14 @@ fun ProfileToolbar(
                     .background(StudioColors.Border)
             )
 
-            // Connected to real ConfigBackupManager JSON import/export
             SecondaryActionButton(
-                text = "Import",
+                text = s.profileImport,
                 icon = Icons.Default.Upload,
                 enabled = !isBusy,
                 onClick = onImportJson
             )
             SecondaryActionButton(
-                text = "Export",
+                text = s.profileExport,
                 icon = Icons.Default.Download,
                 enabled = !isBusy,
                 onClick = onExportJson
@@ -147,7 +144,7 @@ fun ProfileToolbar(
 
             if (onQuickBackup != null) {
                 SecondaryActionButton(
-                    text = "Backup Onboard",
+                    text = s.profileBackupOnboard,
                     icon = Icons.Default.Save,
                     enabled = isOnline && !isBusy,
                     onClick = onQuickBackup
@@ -155,7 +152,7 @@ fun ProfileToolbar(
             }
             if (onApplyToDevice != null && isVerifiedDriver) {
                 PrimaryActionButton(
-                    text = "Apply to Device",
+                    text = s.profileApplyToDevice,
                     icon = Icons.Default.Check,
                     enabled = isOnline && !isBusy,
                     onClick = onApplyToDevice

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,13 +48,16 @@ import androidx.compose.ui.unit.sp
 import com.aula.devicestudio.protocol.DeviceDriver
 import com.aula.devicestudio.protocol.DeviceInfoResult
 import com.aula.devicestudio.protocol.DeviceKind
+import com.aula.devicestudio.protocol.LinkRole
+import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.theme.StudioColors
 import com.aula.devicestudio.usb.UsbConnectionState
 import com.aula.devicestudio.usb.UsbDeviceSummary
 import java.util.Calendar
 
 /**
- * Desktop peripheral manager HomeScreen modeled after AULA Toolkit Home.tsx (Section 6).
+ * Desktop peripheral manager HomeScreen modeled after AULA Toolkit Home.tsx (Section 6),
+ * fully localized via I18n.S.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -73,18 +75,17 @@ fun HomeScreen(
     onDisconnectUsb: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = I18n.S
     val connectedSummary = (connectionState as? UsbConnectionState.Connected)?.device
     val onlineCount = remember(drivers, connectedSummary) {
         if (connectedSummary != null) 1 else 0
     }
-    val greeting = remember {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        when {
-            hour < 6 -> "Good night"
-            hour < 12 -> "Good morning"
-            hour < 18 -> "Good afternoon"
-            else -> "Good evening"
-        }
+    val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+    val greeting = when {
+        hour < 6 -> s.greetNight
+        hour < 12 -> s.greetMorning
+        hour < 18 -> s.greetAfternoon
+        else -> s.greetEvening
     }
 
     Column(
@@ -122,7 +123,7 @@ fun HomeScreen(
 
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    text = "AULA PERIPHERAL SUITE · SAMSUNG DEX",
+                    text = s.homeSuiteSubtitle,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 1.1.sp,
@@ -136,11 +137,12 @@ fun HomeScreen(
                 )
                 Text(
                     text = if (connectedSummary != null) {
-                        "${connectedSummary.matchedDriver?.profile?.name ?: connectedSummary.productName} · ${connectedSummary.linkRole.label} (${connectedSummary.vidHex}:${connectedSummary.pidHex})"
+                        val linkText = if (connectedSummary.linkRole == LinkRole.USB) s.statusUsbWired else s.statusWireless24G
+                        "${connectedSummary.matchedDriver?.profile?.name ?: connectedSummary.productName} · $linkText (${connectedSummary.vidHex}:${connectedSummary.pidHex})"
                     } else if (discoveredDevices.isNotEmpty()) {
-                        "${discoveredDevices.size} USB OTG device(s) detected — select below to claim interface"
+                        s.homeUsbDetectedHint(discoveredDevices.size)
                     } else {
-                        "No active peripheral connected. Connect your AULA keyboard or mouse via USB-C / 2.4G OTG."
+                        s.homeNoDeviceHint
                     },
                     fontSize = 13.sp,
                     color = StudioColors.TextSecondary,
@@ -158,7 +160,7 @@ fun HomeScreen(
                     color = if (onlineCount > 0) StudioColors.AccentGreen else StudioColors.TextMuted
                 )
                 Text(
-                    text = "CONNECTED",
+                    text = s.homeConnectedLabel,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 1.sp,
@@ -175,15 +177,15 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(
-                    text = "Devices",
+                    text = s.homeDevicesTitle,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = StudioColors.TextPrimary
                 )
                 Text(
-                    text = "Select a connected device or preview a device workspace",
+                    text = s.homeDevicesSubtitle,
                     fontSize = 12.sp,
                     color = StudioColors.TextMuted
                 )
@@ -191,12 +193,12 @@ fun HomeScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (connectionState is UsbConnectionState.Connected) {
                     SecondaryActionButton(
-                        text = "Disconnect",
+                        text = s.homeDisconnect,
                         onClick = onDisconnectUsb
                     )
                 }
                 SecondaryActionButton(
-                    text = "Rescan USB",
+                    text = s.homeRescanUsb,
                     icon = Icons.Default.Refresh,
                     onClick = onRescanUsb
                 )
@@ -249,10 +251,10 @@ fun HomeScreen(
             }
         }
 
-        // 4. Live USB OTG Bus Summary (preserves real OTG inspection & manual device claiming)
+        // 4. Live USB OTG Bus Summary
         SettingsCard(
-            title = "USB OTG Host Bus (${discoveredDevices.size})",
-            subtitle = "Physical USB devices detected by Android UsbManager"
+            title = s.homeOtgBusTitle(discoveredDevices.size),
+            subtitle = s.homeOtgBusSubtitle
         ) {
             if (discoveredDevices.isEmpty()) {
                 Row(
@@ -264,7 +266,7 @@ fun HomeScreen(
                 ) {
                     Icon(Icons.Default.Usb, contentDescription = null, tint = StudioColors.TextMuted, modifier = Modifier.size(22.dp))
                     Text(
-                        text = "No USB OTG peripheral detected yet. Plug in your AULA cable or 2.4 GHz receiver and click Rescan USB.",
+                        text = s.homeOtgEmptyHint,
                         fontSize = 12.sp,
                         color = StudioColors.TextSecondary
                     )
@@ -299,22 +301,27 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Column(
+                                    modifier = Modifier.weight(1f).padding(end = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
                                     Text(
                                         text = "${dev.productName} (${dev.manufacturerName})",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = StudioColors.TextPrimary
+                                        color = StudioColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "VID ${dev.vidHex} · PID ${dev.pidHex} · ${dev.interfaces.size} HID interface(s)",
+                                        text = s.homeOtgInterfacesFmt(dev.vidHex, dev.pidHex, dev.interfaces.size),
                                         fontSize = 11.sp,
                                         fontFamily = FontFamily.Monospace,
                                         color = StudioColors.TextSecondary
                                     )
                                 }
                                 StatusBadge(
-                                    text = if (isClaimed) "Claimed" else "Click to Connect",
+                                    text = if (isClaimed) s.statusClaimed else s.statusClickToConnect,
                                     color = if (isClaimed) StudioColors.AccentGreen else StudioColors.PrimaryLight
                                 )
                             }
@@ -338,10 +345,12 @@ private fun HomeDeviceCard(
     onConfigure: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = I18n.S
     val p = driver.profile
     val connectedSummary = (connectionState as? UsbConnectionState.Connected)?.device
     val isOnline = connectedSummary?.matchedDriver?.profile?.id == p.id
     val isAwaiting = (connectionState as? UsbConnectionState.AwaitingPermission)?.device?.matchedDriver?.profile?.id == p.id
+    val kindLabel = if (p.kind == DeviceKind.MOUSE) s.deviceKindMouse else s.deviceKindKeyboard
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -356,7 +365,6 @@ private fun HomeDeviceCard(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Device Visual Thumbnail
             Surface(
                 color = StudioColors.InputBg,
                 shape = RoundedCornerShape(10.dp),
@@ -372,14 +380,13 @@ private fun HomeDeviceCard(
                 )
             }
 
-            // Metadata + Badges + Configure CTA
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "${p.brand} · ${p.kind.name}",
+                        text = "${p.brand} · $kindLabel",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 1.sp,
@@ -389,7 +396,9 @@ private fun HomeDeviceCard(
                         text = p.name,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = StudioColors.TextPrimary
+                        color = StudioColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -407,7 +416,7 @@ private fun HomeDeviceCard(
                         charging = info?.charging ?: false
                     )
                     StatusBadge(
-                        text = if (p.verified) "Protocol: ${p.protocolName}" else "Stub · ${p.protocolName}",
+                        text = if (p.verified) s.homeProtocolBadge(p.protocolName) else s.homeStubBadge(p.protocolName),
                         color = if (p.verified) StudioColors.TextSecondary else StudioColors.AccentAmber,
                         icon = if (p.kind == DeviceKind.MOUSE) Icons.Default.Mouse else Icons.Default.Keyboard
                     )
@@ -423,14 +432,14 @@ private fun HomeDeviceCard(
                             options = profiles,
                             selected = activeProfileIndex,
                             onSelect = onSelectProfile,
-                            minWidth = 132.dp
+                            minWidth = 128.dp
                         )
                     } else {
                         Spacer(Modifier.width(4.dp))
                     }
 
                     PrimaryActionButton(
-                        text = "Configure",
+                        text = s.homeConfigure,
                         icon = Icons.AutoMirrored.Filled.ArrowForward,
                         onClick = onConfigure
                     )

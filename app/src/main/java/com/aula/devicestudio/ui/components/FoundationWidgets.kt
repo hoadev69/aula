@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aula.devicestudio.protocol.DeviceKind
 import com.aula.devicestudio.protocol.LinkRole
+import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.theme.StudioColors
 
 /**
@@ -137,7 +138,7 @@ fun AppHeader(
                     color = StudioColors.TextPrimary
                 )
                 Text(
-                    text = "Device Studio",
+                    text = I18n.S.appTitle,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Normal,
                     color = StudioColors.TextSecondary
@@ -157,20 +158,20 @@ fun AppHeader(
                         strokeWidth = 2.dp,
                         color = StudioColors.Primary
                     )
-                    Text("Working…", fontSize = 11.sp, color = StudioColors.TextSecondary)
+                    Text(I18n.S.headerWorking, fontSize = 11.sp, color = StudioColors.TextSecondary)
                 }
             }
 
             // Real actions only: Rescan USB, Packet Log Inspector, App Settings
             HeaderIconButton(
                 icon = Icons.Default.Refresh,
-                label = "Rescan",
+                label = I18n.S.headerRescan,
                 onClick = onRescanUsb
             )
             Spacer(Modifier.width(4.dp))
             HeaderIconButton(
                 icon = Icons.Default.Code,
-                label = if (logCount > 0) "Logs ($logCount)" else "Logs",
+                label = if (logCount > 0) I18n.S.headerLogsCount(logCount) else I18n.S.headerLogs,
                 onClick = onOpenHexConsole
             )
             Spacer(Modifier.width(4.dp))
@@ -180,7 +181,7 @@ fun AppHeader(
             ) {
                 Icon(
                     imageVector = Icons.Default.Settings,
-                    contentDescription = "Settings",
+                    contentDescription = I18n.S.headerSettingsTooltip,
                     tint = if (isSettingsActive) StudioColors.Primary else StudioColors.TextSecondary,
                     modifier = Modifier.size(17.dp)
                 )
@@ -749,25 +750,26 @@ fun ConnectionBadge(
     linkRole: LinkRole? = null,
     isAwaitingPermission: Boolean = false
 ) {
+    val s = I18n.S
     when {
         isOnline -> {
             val isUsb = (linkRole ?: LinkRole.USB) == LinkRole.USB
             StatusBadge(
-                text = if (isUsb) "USB Wired" else "2.4G Wireless",
+                text = if (isUsb) s.statusUsbWired else s.statusWireless24G,
                 color = StudioColors.AccentGreen,
                 icon = if (isUsb) Icons.Default.Cable else Icons.Default.Radio
             )
         }
         isAwaitingPermission -> {
             StatusBadge(
-                text = "Awaiting USB Permission",
+                text = s.statusAwaitingPermission,
                 color = StudioColors.AccentAmber,
                 icon = Icons.Default.Info
             )
         }
         else -> {
             StatusBadge(
-                text = "Disconnected",
+                text = s.statusDisconnected,
                 color = StudioColors.TextMuted
             )
         }
@@ -780,6 +782,7 @@ fun BatteryIndicator(
     charging: Boolean = false
 ) {
     if (percent == null) return
+    val s = I18n.S
     val clamped = percent.coerceIn(0, 100)
     val tint = when {
         charging -> StudioColors.AccentGreen
@@ -788,7 +791,7 @@ fun BatteryIndicator(
         else -> StudioColors.TextSecondary
     }
     StatusBadge(
-        text = if (charging) "$clamped% · Charging" else "$clamped%",
+        text = if (charging) s.statusChargingFmt(clamped) else "$clamped%",
         color = tint,
         icon = if (charging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd
     )
@@ -798,9 +801,9 @@ fun BatteryIndicator(
  * Honest marker for UI controls whose hardware driver integration is scheduled for later phases.
  */
 @Composable
-fun UnintegratedBadge(text: String = "UI Shell · Chưa nối driver") {
+fun UnintegratedBadge(text: String? = null) {
     StatusBadge(
-        text = text,
+        text = text ?: I18n.S.commonUnintegratedBadge,
         color = StudioColors.AccentAmber,
         icon = Icons.Default.Info
     )
@@ -831,7 +834,13 @@ fun PrimaryActionButton(
             Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
         }
-        Text(text = text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text(
+            text = text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -865,7 +874,13 @@ fun SecondaryActionButton(
             Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(6.dp))
         }
-        Text(text = text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(
+            text = text,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -948,7 +963,7 @@ fun EmptyState(
 }
 
 @Composable
-fun LoadingState(message: String = "Loading device data…") {
+fun LoadingState(message: String? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -958,7 +973,7 @@ fun LoadingState(message: String = "Loading device data…") {
     ) {
         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = StudioColors.Primary)
         Spacer(Modifier.width(10.dp))
-        Text(text = message, fontSize = 13.sp, color = StudioColors.TextSecondary)
+        Text(text = message ?: I18n.S.commonLoading, fontSize = 13.sp, color = StudioColors.TextSecondary)
     }
 }
 
@@ -978,7 +993,7 @@ fun ErrorState(message: String, onRetry: (() -> Unit)? = null) {
             Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = StudioColors.AccentRed, modifier = Modifier.size(18.dp))
             Text(text = message, fontSize = 13.sp, color = StudioColors.TextPrimary, modifier = Modifier.weight(1f))
             if (onRetry != null) {
-                SecondaryActionButton(text = "Retry", onClick = onRetry)
+                SecondaryActionButton(text = I18n.S.commonRetry, onClick = onRetry)
             }
         }
     }

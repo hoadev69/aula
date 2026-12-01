@@ -1,11 +1,8 @@
 package com.aula.devicestudio.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Download
@@ -29,6 +26,7 @@ import com.aula.devicestudio.protocol.DeviceDriver
 import com.aula.devicestudio.protocol.LinkRole
 import com.aula.devicestudio.protocol.s75pro.S75ProDriver
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
+import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.theme.StudioColors
 import com.aula.devicestudio.usb.LogLevel
 import com.aula.devicestudio.usb.UsbHostManager
@@ -39,8 +37,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Keyboard Tab 6 — General Configuration, Lock Functions & Onboard Backup Manager (Section 8).
- * Preserves real S75ProDriver.applySettings, syncTime, and ConfigBackupManager snapshot operations.
+ * Keyboard Tab 6 — General Configuration, Lock Functions & Onboard Backup Manager (Section 8),
+ * fully localized via I18n.S.
  */
 @Composable
 fun SettingsBackupPanel(
@@ -57,6 +55,7 @@ fun SettingsBackupPanel(
     onRestoreDefaultsRequested: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = I18n.S
     var kbSettings by remember { mutableStateOf(S75ProProfile.DEFAULT_SETTINGS) }
     var displayBlackoutPreview by remember { mutableStateOf(false) }
 
@@ -73,27 +72,26 @@ fun SettingsBackupPanel(
         leftWeight = 1.1f,
         rightWeight = 1f,
         leftContent = {
-            // 1. General Keyboard Configuration & Lock Functions (real S75ProDriver.applySettings)
             SettingsCard(
-                title = "Keyboard Behavior & Lock Functions",
-                subtitle = "Onboard gaming locks, Fn behavior, sleep & key response",
+                title = s.cfgBehaviorTitle,
+                subtitle = s.cfgBehaviorSubtitle,
                 modifier = modifier
             ) {
                 StudioToggle(
-                    label = "Lock Windows Key",
-                    description = "Prevent accidental Start/Meta triggers during fullscreen sessions",
+                    label = s.cfgWinLockLabel,
+                    description = s.cfgWinLockDesc,
                     checked = (kbSettings["winLock"] ?: 0) != 0,
                     onCheckedChange = { updateSetting("winLock", if (it) 1 else 0) }
                 )
                 StudioToggle(
-                    label = "Disable Alt + F4",
-                    description = "Block accidental window close shortcut",
+                    label = s.cfgAltF4Label,
+                    description = s.cfgAltF4Desc,
                     checked = (kbSettings["altF4"] ?: 0) != 0,
                     onCheckedChange = { updateSetting("altF4", if (it) 1 else 0) }
                 )
                 StudioToggle(
-                    label = "Disable Alt + Tab",
-                    description = "Block accidental task switching",
+                    label = s.cfgAltTabLabel,
+                    description = s.cfgAltTabDesc,
                     checked = (kbSettings["altTab"] ?: 0) != 0,
                     onCheckedChange = { updateSetting("altTab", if (it) 1 else 0) }
                 )
@@ -101,43 +99,43 @@ fun SettingsBackupPanel(
                 HorizontalDivider(color = StudioColors.Border)
 
                 SettingRow(
-                    label = "Fn Layer Mode",
-                    description = "Hold vs toggle latch behavior for Fn key"
+                    label = s.cfgFnModeLabel,
+                    description = s.cfgFnModeDesc
                 ) {
                     SegmentedControl(
-                        options = listOf(0 to "Momentary", 1 to "Toggle"),
+                        options = listOf(0 to s.cfgFnMomentary, 1 to s.cfgFnToggle),
                         selected = kbSettings["fnSwitch"] ?: 0,
                         onSelect = { updateSetting("fnSwitch", it) }
                     )
                 }
 
                 StudioSelect(
-                    label = "Wireless Sleep Timeout",
+                    label = s.cfgSleepLabel,
                     options = listOf(
-                        0 to "Never Sleep",
-                        1 to "1 Minute",
-                        2 to "5 Minutes",
-                        3 to "30 Minutes"
+                        0 to s.cfgSleepNever,
+                        1 to s.cfgSleep1m,
+                        2 to s.cfgSleep5m,
+                        3 to s.cfgSleep30m
                     ),
                     selected = kbSettings["sleep"] ?: 0,
                     onSelect = { updateSetting("sleep", it) }
                 )
 
                 StudioSelect(
-                    label = "Switch Debounce / Response",
+                    label = s.cfgDebounceLabel,
                     options = listOf(
-                        1 to "Level 1 (Fastest)",
-                        2 to "Level 2",
-                        3 to "Level 3 (Balanced)",
-                        4 to "Level 4",
-                        5 to "Level 5 (Conservative)"
+                        1 to s.cfgResp1,
+                        2 to s.cfgResp2,
+                        3 to s.cfgResp3,
+                        4 to s.cfgResp4,
+                        5 to s.cfgResp5
                     ),
                     selected = kbSettings["response"] ?: 1,
                     onSelect = { updateSetting("response", it) }
                 )
 
                 PrimaryActionButton(
-                    text = "Apply Configuration to Keyboard",
+                    text = s.cfgApplyBtn,
                     icon = Icons.Default.Save,
                     enabled = isOnline && !isBusy,
                     onClick = {
@@ -160,14 +158,13 @@ fun SettingsBackupPanel(
                 )
             }
 
-            // 2. Special Host-Sync Settings (Marked honestly as UI Foundation)
             SettingsCard(
-                title = "Host & Display Integration",
-                headerRight = { UnintegratedBadge("UI Shell · Chưa nối Android ScreenState") }
+                title = s.cfgHostIntegrationTitle,
+                headerRight = { UnintegratedBadge(s.cfgHostUnintegratedBadge) }
             ) {
                 StudioToggle(
-                    label = "Blackout LEDs When Monitor Sleeps",
-                    description = "Turn off RGB & TFT automatically when external DeX display powers down",
+                    label = s.cfgBlackoutLabel,
+                    description = s.cfgBlackoutDesc,
                     checked = displayBlackoutPreview,
                     onCheckedChange = { displayBlackoutPreview = it },
                     enabled = false
@@ -175,13 +172,12 @@ fun SettingsBackupPanel(
             }
         },
         rightContent = {
-            // 3. Onboard Snapshot & Backup File Management (Real ConfigBackupManager)
             SettingsCard(
-                title = "Onboard Configuration Snapshots",
-                subtitle = "${savedBackups.size} saved backup file(s) in app storage"
+                title = s.cfgSnapshotsTitle,
+                subtitle = s.cfgSnapshotsSubtitle(savedBackups.size)
             ) {
                 PrimaryActionButton(
-                    text = "Dump & Save New Onboard Snapshot",
+                    text = s.cfgDumpSaveBtn,
                     icon = Icons.Default.Save,
                     enabled = isOnline && !isBusy,
                     onClick = {
@@ -212,13 +208,13 @@ fun SettingsBackupPanel(
 
                 if (savedBackups.isEmpty()) {
                     Text(
-                        text = "No snapshots saved yet. Create an onboard backup before flashing custom changes.",
+                        text = s.cfgSnapshotsEmpty,
                         fontSize = 12.sp,
                         color = StudioColors.TextMuted
                     )
                 } else {
                     StudioSelect(
-                        label = "Selected Backup",
+                        label = s.cfgSelectedBackupLabel,
                         options = savedBackups.map { f -> f to "${f.name} (${f.length()} B)" },
                         selected = selectedBackupFile ?: savedBackups.first(),
                         onSelect = { selectedBackupFile = it },
@@ -232,14 +228,14 @@ fun SettingsBackupPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     SecondaryActionButton(
-                        text = "Import File…",
+                        text = s.cfgImportFileBtn,
                         icon = Icons.Default.FolderOpen,
                         enabled = !isBusy,
                         onClick = onOpenBackupFile,
                         modifier = Modifier.weight(1f)
                     )
                     SecondaryActionButton(
-                        text = "Export Selected…",
+                        text = s.cfgExportSelectedBtn,
                         icon = Icons.Default.Download,
                         enabled = !isBusy && selectedBackupFile != null,
                         onClick = { selectedBackupFile?.let(onExportBackupFile) },
@@ -252,7 +248,7 @@ fun SettingsBackupPanel(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     SecondaryActionButton(
-                        text = "Flash Selected Backup",
+                        text = s.cfgFlashSelectedBtn,
                         icon = Icons.Default.Upload,
                         enabled = isOnline && !isBusy && selectedBackupFile != null,
                         onClick = {
@@ -279,7 +275,7 @@ fun SettingsBackupPanel(
                     )
 
                     SecondaryActionButton(
-                        text = "Factory Reset…",
+                        text = s.cfgFactoryResetBtn,
                         icon = Icons.Default.Restore,
                         danger = true,
                         enabled = isOnline && !isBusy,
@@ -289,13 +285,12 @@ fun SettingsBackupPanel(
                 }
             }
 
-            // 4. Quick RTC Clock Sync Card
             SettingsCard(
-                title = "System Clock Sync",
-                subtitle = "Synchronize onboard keyboard clock with Android / DeX system time"
+                title = s.cfgClockSyncTitle,
+                subtitle = s.cfgClockSyncSubtitle
             ) {
                 SecondaryActionButton(
-                    text = "Sync System Time Now",
+                    text = s.cfgSyncNowBtn,
                     icon = Icons.Default.AccessTime,
                     enabled = isOnline && !isBusy,
                     onClick = {

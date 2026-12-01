@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,12 +46,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aula.devicestudio.protocol.DeviceDriver
 import com.aula.devicestudio.protocol.DeviceInfoResult
 import com.aula.devicestudio.protocol.LinkRole
+import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.model.MouseButtonSlot
 import com.aula.devicestudio.ui.model.MouseTab
 import com.aula.devicestudio.ui.model.MouseUiDraftState
@@ -62,9 +63,8 @@ import com.aula.devicestudio.usb.UsbConnectionState
 import kotlin.math.roundToInt
 
 /**
- * Dedicated 6-tab Mouse UI Shell (Overview, DPI, Buttons, Performance, Macros, Device) — Section 7.
- * Preserves real V9ProPlusStubDriver / UsbHostManager probe & snapshot connections while keeping
- * unconnected DPI/Buttons/Performance controls strictly isolated in MouseUiDraftState (zero fake writes).
+ * Dedicated 6-tab Mouse UI Shell (Overview, DPI, Buttons, Performance, Macros, Device) — Section 7,
+ * fully localized via I18n.S.
  */
 @Composable
 fun MouseShell(
@@ -88,13 +88,14 @@ fun MouseShell(
     isBusy: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val s = I18n.S
     var draft by remember(driver.profile.id) { mutableStateOf(MouseUiDraftState()) }
     val connected = connectionState as? UsbConnectionState.Connected
     val isOnline = connected?.device?.matchedDriver?.profile?.id == driver.profile.id
     val linkRole = connected?.device?.linkRole
 
-    val navTabs = remember {
-        MouseTab.entries.map { NavTabItem(id = it, title = it.title, icon = it.icon) }
+    val navTabs = remember(s) {
+        MouseTab.entries.map { NavTabItem(id = it, title = it.localizedTitle(s), icon = it.icon) }
     }
 
     Column(
@@ -104,7 +105,6 @@ fun MouseShell(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Shared Profile Toolbar
         ProfileToolbar(
             profiles = profiles,
             activeProfileIndex = activeProfileIndex,
@@ -112,21 +112,19 @@ fun MouseShell(
             onImportJson = onImportJson,
             onExportJson = onExportJson,
             onQuickBackup = onDumpSnapshot,
-            onApplyToDevice = null, // Stub mouse driver has no verified write protocol yet
+            onApplyToDevice = null,
             isOnline = isOnline,
             isVerifiedDriver = driver.profile.verified,
             isBusy = isBusy,
             onPlaceholderNotice = onPlaceholderNotice
         )
 
-        // Horizontal Mouse Tab Bar
         TabNavigation(
             tabs = navTabs,
             selectedTab = selectedTab,
             onSelectTab = onSelectTab
         )
 
-        // Tab Workspace Content
         when (selectedTab) {
             MouseTab.OVERVIEW -> MouseOverviewSection(
                 driver = driver,
@@ -184,6 +182,7 @@ private fun MouseOverviewSection(
     isBusy: Boolean,
     onReadDeviceInfo: () -> Unit
 ) {
+    val s = I18n.S
     val p = driver.profile
     ContentGrid(
         leftWeight = 1.25f,
@@ -213,7 +212,7 @@ private fun MouseOverviewSection(
                             color = StudioColors.TextPrimary
                         )
                         Text(
-                            text = p.tagline,
+                            text = s.trDynamic(p.tagline),
                             fontSize = 13.sp,
                             color = StudioColors.TextSecondary
                         )
@@ -227,13 +226,13 @@ private fun MouseOverviewSection(
                                 charging = deviceInfo?.charging ?: false
                             )
                             if (!p.verified) {
-                                UnintegratedBadge("Stub Driver · Chờ xác thực VID/PID")
+                                UnintegratedBadge(s.mouseStubBadge)
                             }
                         }
                         Spacer(Modifier.height(4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SecondaryActionButton(
-                                text = "Probe GET_REPORT",
+                                text = s.mouseProbeReport,
                                 icon = Icons.Default.Refresh,
                                 enabled = isOnline && !isBusy,
                                 onClick = onReadDeviceInfo
@@ -258,41 +257,40 @@ private fun MouseOverviewSection(
                 }
             }
 
-            // Status summary row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 MetricMiniCard(
-                    label = "DPI STAGE (UI PREVIEW)",
+                    label = s.mouseMetricDpiLabel,
                     value = "${draft.dpiStages.getOrElse(draft.activeDpiStage) { 800 }} DPI",
-                    sub = "Stage ${draft.activeDpiStage + 1} / ${draft.dpiStageCount}",
+                    sub = s.mouseMetricStageSub(draft.activeDpiStage + 1, draft.dpiStageCount),
                     modifier = Modifier.weight(1f)
                 )
                 MetricMiniCard(
-                    label = "POLLING (UI PREVIEW)",
+                    label = s.mouseMetricPollingLabel,
                     value = "${draft.pollingRateHz} Hz",
-                    sub = if (draft.motionSync) "Motion Sync ON" else "Motion Sync OFF",
+                    sub = if (draft.motionSync) s.mouseMotionSyncOn else s.mouseMotionSyncOff,
                     modifier = Modifier.weight(1f)
                 )
                 MetricMiniCard(
-                    label = "DRIVER PROTOCOL",
+                    label = s.mouseMetricProtocolLabel,
                     value = p.protocolName,
-                    sub = if (p.verified) "Verified" else "Read-only Stub",
+                    sub = if (p.verified) s.statusVerified else s.statusReadOnlyStub,
                     modifier = Modifier.weight(1f)
                 )
             }
         },
         rightContent = {
-            SettingsCard(title = "Specifications") {
+            SettingsCard(title = s.specsTitle) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     p.specs.forEach { (k, v) ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(text = k, fontSize = 12.sp, color = StudioColors.TextMuted)
-                            Text(text = v, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = StudioColors.TextPrimary)
+                            Text(text = s.trDynamic(k), fontSize = 12.sp, color = StudioColors.TextMuted)
+                            Text(text = s.trDynamic(v), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = StudioColors.TextPrimary)
                         }
                         HorizontalDivider(color = StudioColors.Border.copy(alpha = 0.6f))
                     }
@@ -300,7 +298,7 @@ private fun MouseOverviewSection(
             }
 
             if (!deviceInfo?.notes.isNullOrEmpty()) {
-                SettingsCard(title = "Last Probe Report") {
+                SettingsCard(title = s.mouseLastProbeTitle) {
                     deviceInfo?.notes?.forEach { note ->
                         Text(text = "• $note", fontSize = 12.sp, color = StudioColors.TextSecondary)
                     }
@@ -327,32 +325,29 @@ private fun MetricMiniCard(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Text(text = label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = StudioColors.TextMuted)
+            Text(text = label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = StudioColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(text = value, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = StudioColors.TextPrimary)
-            Text(text = sub, fontSize = 11.sp, color = StudioColors.TextSecondary)
+            Text(text = sub, fontSize = 11.sp, color = StudioColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-/**
- * Mouse Tab 2 — DPI Stage Editor (Section 7).
- * TODO(Phase-MouseDriver): Connect stage values, active stage, stage count & LED mode to Mouse HID reports.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MouseDpiSection(
     draft: MouseUiDraftState,
     onUpdateDraft: (MouseUiDraftState) -> Unit
 ) {
+    val s = I18n.S
     val quickPresets = remember { listOf(400, 800, 1600, 3200, 6400) }
     ContentGrid(
         leftWeight = 1.45f,
         rightWeight = 1f,
         leftContent = {
             SettingsCard(
-                title = "DPI Stages",
-                subtitle = "50 – 26,000 DPI · 50 DPI step",
-                headerRight = { UnintegratedBadge("UI Shell · Chưa nối DPI Driver") }
+                title = s.dpiStagesTitle,
+                subtitle = s.dpiStagesSubtitle,
+                headerRight = { UnintegratedBadge(s.dpiUnintegratedBadge) }
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     draft.dpiStages.forEachIndexed { idx, dpiVal ->
@@ -385,7 +380,6 @@ private fun MouseDpiSection(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    // Stage color badge + active selector
                                     Box(
                                         modifier = Modifier
                                             .size(28.dp)
@@ -469,9 +463,9 @@ private fun MouseDpiSection(
             }
         },
         rightContent = {
-            SettingsCard(title = "Stages in Cycle") {
+            SettingsCard(title = s.dpiCyclesTitle) {
                 StudioSlider(
-                    label = "Active stages",
+                    label = s.dpiActiveStagesLabel,
                     valueText = "${draft.dpiStageCount} / 6",
                     value = draft.dpiStageCount.toFloat(),
                     onValueChange = { v ->
@@ -483,24 +477,27 @@ private fun MouseDpiSection(
                     steps = 4
                 )
                 Text(
-                    text = "Current stage: Stage ${draft.activeDpiStage + 1} (${draft.dpiStages.getOrElse(draft.activeDpiStage) { 800 }} DPI)",
+                    text = s.dpiCurrentStageFmt(
+                        draft.activeDpiStage + 1,
+                        draft.dpiStages.getOrElse(draft.activeDpiStage) { 800 }
+                    ),
                     fontSize = 12.sp,
                     color = StudioColors.TextSecondary
                 )
             }
 
-            SettingsCard(title = "DPI Indicator LED") {
+            SettingsCard(title = s.dpiLedTitle) {
                 SegmentedControl(
-                    options = listOf(0 to "Off", 1 to "Steady", 2 to "Breathing"),
+                    options = listOf(0 to s.dpiLedOff, 1 to s.dpiLedSteady, 2 to s.dpiLedBreathing),
                     selected = draft.dpiLedMode,
                     onSelect = { onUpdateDraft(draft.copy(dpiLedMode = it)) }
                 )
             }
 
-            SettingsCard(title = "Sensor Architecture") {
-                Text(text = "PixArt PAW3395 / PAW3950 Class (Reference)", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = StudioColors.TextPrimary)
+            SettingsCard(title = s.dpiSensorArchTitle) {
+                Text(text = s.dpiSensorArchName, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = StudioColors.TextPrimary)
                 Text(
-                    text = "Changes above are local UI preview state only. Hardware write will activate once V9 Pro Plus opcode capture is completed.",
+                    text = s.dpiSensorArchNote,
                     fontSize = 12.sp,
                     color = StudioColors.TextMuted
                 )
@@ -509,10 +506,6 @@ private fun MouseDpiSection(
     )
 }
 
-/**
- * Mouse Tab 3 — Button Mapping (Section 7).
- * TODO(Phase-MouseDriver): Connect button slot assignments to Mouse HID protocol.
- */
 @Composable
 private fun MouseButtonsSection(
     driver: DeviceDriver,
@@ -520,22 +513,23 @@ private fun MouseButtonsSection(
     macros: List<UserMacro>,
     onUpdateDraft: (MouseUiDraftState) -> Unit
 ) {
+    val s = I18n.S
     val slots = remember { MouseUiDraftState.DEFAULT_BUTTON_SLOTS }
     val selectedSlot: MouseButtonSlot? = slots.firstOrNull { it.slot == draft.selectedButtonSlot }
-    val assignmentCategories = remember(macros) {
+    val assignmentCategories = remember(macros, s) {
         buildList {
-            add("Default" to "Default Mouse Function")
-            add("Left Click" to "Mouse · Left Click")
-            add("Right Click" to "Mouse · Right Click")
-            add("Middle Click" to "Mouse · Middle Click")
-            add("Forward" to "Mouse · Browser Forward")
-            add("Back" to "Mouse · Browser Back")
-            add("DPI Cycle" to "DPI · Next Stage")
-            add("Media Play/Pause" to "Media · Play / Pause")
-            add("Media Vol+" to "Media · Volume Up")
-            add("Media Vol-" to "Media · Volume Down")
-            macros.forEach { m -> add("Macro: ${m.name}" to "Macro · ${m.name}") }
-            add("Disabled" to "Disable Button")
+            add("default" to s.btnActDefault)
+            add("lmb" to s.btnActLeft)
+            add("rmb" to s.btnActRight)
+            add("mmb" to s.btnActMiddle)
+            add("fwd" to s.btnActForward)
+            add("back" to s.btnActBack)
+            add("dpi" to s.btnActDpiCycle)
+            add("play" to s.btnActMediaPlay)
+            add("vol+" to s.btnActMediaVolUp)
+            add("vol-" to s.btnActMediaVolDown)
+            macros.forEach { m -> add("macro:${m.id}" to s.btnActMacroFmt(m.name)) }
+            add("disable" to s.btnActDisable)
         }
     }
 
@@ -544,12 +538,12 @@ private fun MouseButtonsSection(
         rightWeight = 1f,
         leftContent = {
             SettingsCard(
-                title = "Mouse Button Layout",
-                subtitle = "Click a hotspot on the diagram to inspect or assign",
+                title = s.btnLayoutTitle,
+                subtitle = s.btnLayoutSubtitle,
                 headerRight = {
-                    UnintegratedBadge("UI Shell")
+                    UnintegratedBadge(s.commonUiShellShort)
                     SecondaryActionButton(
-                        text = "Reset Defaults",
+                        text = s.btnResetDefaults,
                         icon = Icons.Default.Restore,
                         onClick = { onUpdateDraft(draft.copy(buttonAssignments = emptyMap())) }
                     )
@@ -577,9 +571,13 @@ private fun MouseButtonsSection(
 
                     slots.forEach { slot ->
                         val active = slot.slot == draft.selectedButtonSlot
-                        val assigned = draft.buttonAssignments[slot.slot]
+                        val assignedKey = draft.buttonAssignments[slot.slot]
+                        val assignedText = assignedKey?.let { ak ->
+                            assignmentCategories.firstOrNull { it.first == ak }?.second ?: ak
+                        }
                         val xOff = ((slot.normX - 0.5f) * wPx * 0.72f).roundToInt()
                         val yOff = ((slot.normY - 0.5f) * hPx * 0.80f).roundToInt()
+                        val slotTitle = slot.localizedName(s)
 
                         Row(
                             modifier = Modifier
@@ -603,10 +601,12 @@ private fun MouseButtonsSection(
                                     .background(if (active) Color.White else StudioColors.Primary)
                             )
                             Text(
-                                text = if (assigned != null) "${slot.slot + 1}. $assigned" else "${slot.slot + 1}. ${slot.name}",
+                                text = if (assignedText != null) "${slot.slot + 1}. $assignedText" else "${slot.slot + 1}. $slotTitle",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (active) Color.White else StudioColors.TextPrimary
+                                color = if (active) Color.White else StudioColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -615,20 +615,20 @@ private fun MouseButtonsSection(
         },
         rightContent = {
             SettingsCard(
-                title = selectedSlot?.let { "Assign: ${it.name}" } ?: "Button Assignment",
-                subtitle = "UI preview state — hardware button write not yet integrated"
+                title = selectedSlot?.let { s.btnAssignSelectedTitle(it.localizedName(s)) } ?: s.btnAssignTitle,
+                subtitle = s.btnAssignSubtitle
             ) {
                 if (selectedSlot == null) {
-                    Text("Select a button hotspot on the mouse diagram.", fontSize = 13.sp, color = StudioColors.TextSecondary)
+                    Text(s.btnSelectHotspotHint, fontSize = 13.sp, color = StudioColors.TextSecondary)
                 } else if (selectedSlot.locked) {
-                    StatusBadge(text = "Primary Left Click Locked", color = StudioColors.TextSecondary, icon = Icons.Default.Info)
+                    StatusBadge(text = s.btnLeftClickLockedBadge, color = StudioColors.TextSecondary, icon = Icons.Default.Info)
                     Text(
-                        text = "Left Click is locked by safety policy unless another button is assigned as Primary Click first.",
+                        text = s.btnLeftClickLockedHint,
                         fontSize = 12.sp,
                         color = StudioColors.TextMuted
                     )
                 } else {
-                    val current = draft.buttonAssignments[selectedSlot.slot] ?: "Default"
+                    val current = draft.buttonAssignments[selectedSlot.slot] ?: "default"
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         assignmentCategories.forEach { (key, desc) ->
                             val isChosen = current == key
@@ -640,7 +640,7 @@ private fun MouseButtonsSection(
                                     .clip(RoundedCornerShape(8.dp))
                                     .hoverable(interaction)
                                     .clickable {
-                                        val next = if (key == "Default") {
+                                        val next = if (key == "default") {
                                             draft.buttonAssignments - selectedSlot.slot
                                         } else {
                                             draft.buttonAssignments + (selectedSlot.slot to key)
@@ -667,10 +667,11 @@ private fun MouseButtonsSection(
                                         text = desc,
                                         fontSize = 13.sp,
                                         color = if (isChosen) StudioColors.PrimaryLight else StudioColors.TextPrimary,
-                                        fontWeight = if (isChosen) FontWeight.SemiBold else FontWeight.Normal
+                                        fontWeight = if (isChosen) FontWeight.SemiBold else FontWeight.Normal,
+                                        modifier = Modifier.weight(1f)
                                     )
                                     if (isChosen) {
-                                        Text("Selected", fontSize = 11.sp, color = StudioColors.PrimaryLight)
+                                        Text(s.commonSelected, fontSize = 11.sp, color = StudioColors.PrimaryLight)
                                     }
                                 }
                             }
@@ -682,12 +683,6 @@ private fun MouseButtonsSection(
     )
 }
 
-/**
- * Mouse Tab 4 — Performance Settings (Section 7).
- * Covers all 10 required areas: Polling Rate, Sensor Mode, Lift-off Distance, Motion Sync,
- * Angle Snapping, Ripple Control, Click Debounce, Sleep Time, Receiver LED, Rapid Fire.
- * TODO(Phase-MouseDriver): Wire performance parameters to real mouse feature reports.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MousePerformanceSection(
@@ -695,6 +690,7 @@ private fun MousePerformanceSection(
     isWired: Boolean,
     onUpdateDraft: (MouseUiDraftState) -> Unit
 ) {
+    val s = I18n.S
     val pollingRates = remember { listOf(125, 250, 500, 1000, 2000, 4000, 8000) }
 
     ContentGrid(
@@ -702,10 +698,10 @@ private fun MousePerformanceSection(
         rightWeight = 1f,
         leftContent = {
             SettingsCard(
-                title = "Polling Rate & Sensor Mode",
-                headerRight = { UnintegratedBadge("UI Shell") }
+                title = s.perfPollingCardTitle,
+                headerRight = { UnintegratedBadge(s.commonUiShellShort) }
             ) {
-                Text(text = "Report Rate (Hz)", fontSize = 12.sp, color = StudioColors.TextSecondary)
+                Text(text = s.perfReportRateLabel, fontSize = 12.sp, color = StudioColors.TextSecondary)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -734,7 +730,7 @@ private fun MousePerformanceSection(
                 }
                 if (isWired) {
                     Text(
-                        text = "Note: Above 1000 Hz typically requires 2.4G 4K/8K high-speed receiver.",
+                        text = s.perfWiredNote,
                         fontSize = 11.sp,
                         color = StudioColors.TextMuted
                     )
@@ -742,9 +738,9 @@ private fun MousePerformanceSection(
 
                 HorizontalDivider(color = StudioColors.Border)
 
-                SettingRow(label = "Sensor Mode", description = "Power vs tracking responsiveness") {
+                SettingRow(label = s.perfSensorModeLabel, description = s.perfSensorModeDesc) {
                     SegmentedControl(
-                        options = listOf(0 to "LP", 1 to "HP", 2 to "Corded"),
+                        options = listOf(0 to s.perfModeLp, 1 to s.perfModeHp, 2 to s.perfModeCorded),
                         selected = draft.sensorMode,
                         onSelect = { onUpdateDraft(draft.copy(sensorMode = it)) }
                     )
@@ -752,11 +748,11 @@ private fun MousePerformanceSection(
             }
 
             SettingsCard(
-                title = "Debounce, Power & Receiver",
-                headerRight = { UnintegratedBadge("UI Shell") }
+                title = s.perfDebouncePowerTitle,
+                headerRight = { UnintegratedBadge(s.commonUiShellShort) }
             ) {
                 StudioSlider(
-                    label = "Click Debounce",
+                    label = s.perfClickDebounceLabel,
                     valueText = "${draft.clickDebounceMs} ms",
                     value = draft.clickDebounceMs.toFloat(),
                     onValueChange = { onUpdateDraft(draft.copy(clickDebounceMs = it.roundToInt())) },
@@ -764,25 +760,25 @@ private fun MousePerformanceSection(
                 )
 
                 StudioSelect(
-                    label = "Sleep Timeout",
+                    label = s.perfSleepTimeoutLabel,
                     options = listOf(
-                        30 to "30 sec",
-                        60 to "1 min",
-                        300 to "5 min",
-                        600 to "10 min",
-                        1800 to "30 min"
+                        30 to s.perfSleep30s,
+                        60 to s.perfSleep1m,
+                        300 to s.perfSleep5m,
+                        600 to s.perfSleep10m,
+                        1800 to s.perfSleep30m
                     ),
                     selected = draft.sleepSeconds,
                     onSelect = { onUpdateDraft(draft.copy(sleepSeconds = it)) }
                 )
 
                 StudioSelect(
-                    label = "Receiver LED Mode",
+                    label = s.perfReceiverLedLabel,
                     options = listOf(
-                        0 to "Connection + Battery",
-                        1 to "Polling Rate Color",
-                        2 to "Battery Warning Only",
-                        3 to "LED Off"
+                        0 to s.perfRecConnBattery,
+                        1 to s.perfRecPollingColor,
+                        2 to s.perfRecBatteryWarn,
+                        3 to s.perfRecLedOff
                     ),
                     selected = draft.receiverLedMode,
                     onSelect = { onUpdateDraft(draft.copy(receiverLedMode = it)) }
@@ -791,10 +787,10 @@ private fun MousePerformanceSection(
         },
         rightContent = {
             SettingsCard(
-                title = "Sensor Calibration",
-                headerRight = { UnintegratedBadge("UI Shell") }
+                title = s.perfCalibrationTitle,
+                headerRight = { UnintegratedBadge(s.commonUiShellShort) }
             ) {
-                SettingRow(label = "Lift-off Distance (LOD)", description = "Tracking cutoff height") {
+                SettingRow(label = s.perfLodLabel, description = s.perfLodDesc) {
                     SegmentedControl(
                         options = listOf(7 to "0.7 mm", 10 to "1.0 mm", 20 to "2.0 mm"),
                         selected = draft.liftOffMm,
@@ -803,38 +799,38 @@ private fun MousePerformanceSection(
                 }
                 HorizontalDivider(color = StudioColors.Border)
                 StudioToggle(
-                    label = "Motion Sync",
-                    description = "Synchronize sensor SPI reads with USB polling intervals",
+                    label = s.perfMotionSyncLabel,
+                    description = s.perfMotionSyncDesc,
                     checked = draft.motionSync,
                     onCheckedChange = { onUpdateDraft(draft.copy(motionSync = it)) }
                 )
                 StudioToggle(
-                    label = "Angle Snapping",
-                    description = "Smooth slight diagonal jitter into straight horizontal/vertical lines",
+                    label = s.perfAngleSnapLabel,
+                    description = s.perfAngleSnapDesc,
                     checked = draft.angleSnapping,
                     onCheckedChange = { onUpdateDraft(draft.copy(angleSnapping = it)) }
                 )
                 StudioToggle(
-                    label = "Ripple Control",
-                    description = "Reduce high-DPI jitter above 3200 DPI (adds minimal smoothing)",
+                    label = s.perfRippleLabel,
+                    description = s.perfRippleDesc,
                     checked = draft.rippleControl,
                     onCheckedChange = { onUpdateDraft(draft.copy(rippleControl = it)) }
                 )
             }
 
             SettingsCard(
-                title = "Rapid Fire",
-                headerRight = { UnintegratedBadge("UI Shell") }
+                title = s.perfRapidFireTitle,
+                headerRight = { UnintegratedBadge(s.commonUiShellShort) }
             ) {
-                SettingRow(label = "Fire Count", description = "Clicks triggered per press") {
+                SettingRow(label = s.perfFireCountLabel, description = s.perfFireCountDesc) {
                     SegmentedControl(
-                        options = listOf(0 to "Hold", 1 to "1×", 2 to "2×", 3 to "3×"),
+                        options = listOf(0 to s.perfFireHold, 1 to "1×", 2 to "2×", 3 to "3×"),
                         selected = draft.rapidFireTimes,
                         onSelect = { onUpdateDraft(draft.copy(rapidFireTimes = it)) }
                     )
                 }
                 StudioSlider(
-                    label = "Fire Interval",
+                    label = s.perfFireIntervalLabel,
                     valueText = "${draft.rapidFireIntervalMs} ms",
                     value = draft.rapidFireIntervalMs.toFloat(),
                     onValueChange = { onUpdateDraft(draft.copy(rapidFireIntervalMs = it.roundToInt().coerceIn(1, 255))) },
@@ -846,10 +842,10 @@ private fun MousePerformanceSection(
 }
 
 /**
- * Shared Device Tab Hardware & Connection Inspector used by both Mouse (Tab 6) and Keyboard (Tab 7).
- * Preserves 100% of real UsbHostManager interface claiming, readDeviceInfo, dumpOnboardConfig,
- * restoreDefaults, and Packet Console launcher.
+ * Shared Device Tab Hardware & Connection Inspector used by both Mouse (Tab 6) and Keyboard (Tab 7),
+ * fully localized via I18n.S.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeviceHardwareSection(
     driver: DeviceDriver,
@@ -863,6 +859,7 @@ fun DeviceHardwareSection(
     onSelectUsbInterface: (Int) -> Unit,
     onOpenHexConsole: () -> Unit
 ) {
+    val s = I18n.S
     val p = driver.profile
     val connected = connectionState as? UsbConnectionState.Connected
 
@@ -871,31 +868,31 @@ fun DeviceHardwareSection(
         rightWeight = 1f,
         leftContent = {
             SettingsCard(
-                title = "Hardware & Connection Information",
-                subtitle = "${p.brand} ${p.name} · Protocol ${p.protocolName}"
+                title = s.devHwInfoTitle,
+                subtitle = s.devHwProtocolFmt(p.brand, p.name, p.protocolName)
             ) {
-                SettingRow(label = "Model ID", description = "Internal registry identifier") {
+                SettingRow(label = s.devModelIdLabel, description = s.devModelIdDesc) {
                     Text(p.id, fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = StudioColors.TextPrimary)
                 }
-                SettingRow(label = "Connection State") {
+                SettingRow(label = s.devConnStateLabel) {
                     ConnectionBadge(isOnline = isOnline, linkRole = connected?.device?.linkRole)
                 }
-                SettingRow(label = "Firmware Version") {
+                SettingRow(label = s.devFirmwareLabel) {
                     Text(
-                        text = deviceInfo?.firmware ?: if (isOnline) "Click Refresh Info" else "—",
+                        text = deviceInfo?.firmware ?: if (isOnline) s.devClickRefresh else "—",
                         fontSize = 13.sp,
                         fontFamily = FontFamily.Monospace,
                         color = StudioColors.TextPrimary
                     )
                 }
-                SettingRow(label = "Battery Level") {
+                SettingRow(label = s.devBatteryLabel) {
                     if (deviceInfo?.batteryPercent != null) {
                         BatteryIndicator(percent = deviceInfo.batteryPercent, charging = deviceInfo.charging)
                     } else {
-                        Text("Not reported / Wired", fontSize = 12.sp, color = StudioColors.TextMuted)
+                        Text(s.devBatteryWired, fontSize = 12.sp, color = StudioColors.TextMuted)
                     }
                 }
-                SettingRow(label = "Registered USB Rules") {
+                SettingRow(label = s.devUsbRulesLabel.trim()) {
                     Column(horizontalAlignment = Alignment.End) {
                         p.usbIds.forEach { rule ->
                             Text(
@@ -910,15 +907,18 @@ fun DeviceHardwareSection(
 
                 HorizontalDivider(color = StudioColors.Border)
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     SecondaryActionButton(
-                        text = "Read Device Info",
+                        text = s.devReadInfoBtn,
                         icon = Icons.Default.Refresh,
                         enabled = isOnline && !isBusy,
                         onClick = onReadDeviceInfo
                     )
                     SecondaryActionButton(
-                        text = "Dump Onboard Backup",
+                        text = s.devDumpBackupBtn,
                         icon = Icons.Default.Save,
                         enabled = isOnline && !isBusy,
                         onClick = onDumpSnapshot
@@ -928,16 +928,16 @@ fun DeviceHardwareSection(
 
             if (onRestoreDefaults != null) {
                 SettingsCard(
-                    title = "Device Reset & Recovery",
-                    subtitle = "Restore onboard keymap, lighting, settings or full factory memory"
+                    title = s.devResetCardTitle,
+                    subtitle = s.devResetCardSubtitle
                 ) {
                     Text(
-                        text = "Resets onboard configuration of ${p.name}. Make sure to create an Onboard Backup before performing a factory reset.",
+                        text = s.devResetCardBody(p.name),
                         fontSize = 12.sp,
                         color = StudioColors.TextSecondary
                     )
                     SecondaryActionButton(
-                        text = "Restore Defaults / Factory Reset…",
+                        text = s.devRestoreDefaultsBtn,
                         icon = Icons.Default.Restore,
                         danger = true,
                         enabled = isOnline && !isBusy,
@@ -948,16 +948,16 @@ fun DeviceHardwareSection(
         },
         rightContent = {
             SettingsCard(
-                title = "USB HID Interfaces",
+                title = s.devUsbInterfacesTitle,
                 subtitle = if (connected != null) {
                     "${connected.device.productName} (${connected.device.vidHex}:${connected.device.pidHex})"
                 } else {
-                    "Connect via USB OTG to inspect claimed HID interfaces & endpoints"
+                    s.devUsbInterfacesHint
                 }
             ) {
                 if (connected == null) {
                     Text(
-                        text = "No active USB connection.",
+                        text = s.devNoActiveUsb,
                         fontSize = 12.sp,
                         color = StudioColors.TextMuted
                     )
@@ -992,11 +992,11 @@ fun DeviceHardwareSection(
                                             color = if (isSelected) StudioColors.PrimaryLight else StudioColors.TextPrimary
                                         )
                                         if (isSelected) {
-                                            Text("Claimed", fontSize = 11.sp, color = StudioColors.AccentGreen)
+                                            Text(s.statusClaimed, fontSize = 11.sp, color = StudioColors.AccentGreen)
                                         }
                                     }
                                     val eps = if (iface.endpoints.isEmpty()) {
-                                        "Control EP0 only"
+                                        s.devControlEpOnly
                                     } else {
                                         iface.endpoints.joinToString(" | ") { ep ->
                                             "0x%02X %s %s (%dB)".format(ep.address, ep.directionLabel, ep.typeLabel, ep.maxPacketSize)
@@ -1016,11 +1016,11 @@ fun DeviceHardwareSection(
             }
 
             SettingsCard(
-                title = "Advanced Protocol Diagnostics",
-                subtitle = "Inspect TX/RX HID reports or send raw Feature/Interrupt frames"
+                title = s.devDiagnosticsTitle,
+                subtitle = s.devDiagnosticsSubtitle
             ) {
                 SecondaryActionButton(
-                    text = "Open Raw Hex & Packet Console",
+                    text = s.devOpenHexConsoleBtn,
                     icon = Icons.Default.Code,
                     onClick = onOpenHexConsole
                 )

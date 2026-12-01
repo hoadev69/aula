@@ -13,12 +13,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -43,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -56,6 +53,8 @@ import com.aula.devicestudio.protocol.LinkRole
 import com.aula.devicestudio.protocol.TransferMode
 import com.aula.devicestudio.protocol.s75pro.S75ProDriver
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
+import com.aula.devicestudio.ui.i18n.AppStrings
+import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.model.MacroStepItem
 import com.aula.devicestudio.ui.model.PaintTool
 import com.aula.devicestudio.ui.model.UserMacro
@@ -73,23 +72,8 @@ private data class KeyActionOption(
     val action: S75ProProfile.KeyAction
 )
 
-private val KEY_ASSIGN_OPTIONS = listOf(
-    KeyActionOption("Standard", "Default Key Function", S75ProProfile.KeyAction.Default),
-    KeyActionOption("Standard", "Disable Key", S75ProProfile.KeyAction.Disable),
-    KeyActionOption("Media", "Volume Up", S75ProProfile.KeyAction.Media(0xE9)),
-    KeyActionOption("Media", "Volume Down", S75ProProfile.KeyAction.Media(0xEA)),
-    KeyActionOption("Media", "Mute Audio", S75ProProfile.KeyAction.Media(0xE2)),
-    KeyActionOption("Media", "Play / Pause", S75ProProfile.KeyAction.Media(0xCD)),
-    KeyActionOption("Media", "Next Track", S75ProProfile.KeyAction.Media(0xB5)),
-    KeyActionOption("Media", "Previous Track", S75ProProfile.KeyAction.Media(0xB6)),
-    KeyActionOption("Mouse", "Mouse Left Click", S75ProProfile.KeyAction.Mouse(1)),
-    KeyActionOption("Mouse", "Mouse Right Click", S75ProProfile.KeyAction.Mouse(3)),
-    KeyActionOption("Mouse", "Mouse Middle Click", S75ProProfile.KeyAction.Mouse(2))
-)
-
 /**
- * Keyboard Tab 3 — Keys Remapping Workspace (Section 8).
- * Preserves real S75ProDriver.applyKeymap & Feature Report keymap readback.
+ * Keyboard Tab 3 — Keys Remapping Workspace (Section 8), localized via I18n.S.
  */
 @Composable
 fun KeyboardKeysSection(
@@ -110,6 +94,23 @@ fun KeyboardKeysSection(
     isBusy: Boolean,
     onSetBusy: (Boolean) -> Unit
 ) {
+    val s = I18n.S
+    val keyAssignOptions = remember(s) {
+        listOf(
+            KeyActionOption(s.keysCatStandard, s.keysOptDefault, S75ProProfile.KeyAction.Default),
+            KeyActionOption(s.keysCatStandard, s.keysOptDisable, S75ProProfile.KeyAction.Disable),
+            KeyActionOption(s.keysCatMedia, s.keysOptVolUp, S75ProProfile.KeyAction.Media(0xE9)),
+            KeyActionOption(s.keysCatMedia, s.keysOptVolDown, S75ProProfile.KeyAction.Media(0xEA)),
+            KeyActionOption(s.keysCatMedia, s.keysOptMute, S75ProProfile.KeyAction.Media(0xE2)),
+            KeyActionOption(s.keysCatMedia, s.keysOptPlayPause, S75ProProfile.KeyAction.Media(0xCD)),
+            KeyActionOption(s.keysCatMedia, s.keysOptNextTrack, S75ProProfile.KeyAction.Media(0xB5)),
+            KeyActionOption(s.keysCatMedia, s.keysOptPrevTrack, S75ProProfile.KeyAction.Media(0xB6)),
+            KeyActionOption(s.keysCatMouse, s.keysOptMouseLeft, S75ProProfile.KeyAction.Mouse(1)),
+            KeyActionOption(s.keysCatMouse, s.keysOptMouseRight, S75ProProfile.KeyAction.Mouse(3)),
+            KeyActionOption(s.keysCatMouse, s.keysOptMouseMiddle, S75ProProfile.KeyAction.Mouse(2))
+        )
+    }
+
     val keyDef = remember(selectedKeycode) {
         selectedKeycode?.let { code -> S75ProProfile.LAYOUT.firstOrNull { it.code == code } }
     }
@@ -117,28 +118,29 @@ fun KeyboardKeysSection(
         selectedKeycode?.let { keymapActions[it] } ?: S75ProProfile.KeyAction.Default
     }
 
-    // Highlight remapped keys in AULA Orange on the keyboard diagram
     val remappedPreviewColors = remember(keymapActions) {
         keymapActions.entries
             .filter { it.value !is S75ProProfile.KeyAction.Default }
             .associate { it.key to Triple(255, 90, 31) }
     }
 
+    val layerLabel = if (activeLayer == "Fn") s.keysFnLayerBtn else s.keysBaseLayerBtn
+
     ContentGrid(
         leftWeight = 1.35f,
         rightWeight = 1f,
         leftContent = {
             SettingsCard(
-                title = if (activeLayer == "Fn") "Fn Layer Keymap" else "Base Layer Keymap",
-                subtitle = "${remappedPreviewColors.size} custom binding(s) in $activeLayer layer",
+                title = if (activeLayer == "Fn") s.keysFnLayerTitle else s.keysBaseLayerTitle,
+                subtitle = s.keysLayerSubtitle(remappedPreviewColors.size, layerLabel),
                 headerRight = {
                     SegmentedControl(
-                        options = listOf("Base" to "Base Layer", "Fn" to "Fn Layer"),
+                        options = listOf("Base" to s.keysBaseLayerBtn, "Fn" to s.keysFnLayerBtn),
                         selected = activeLayer,
                         onSelect = onSelectLayer
                     )
                     SecondaryActionButton(
-                        text = "Reset Layer",
+                        text = s.keysResetLayer,
                         icon = Icons.Default.Restore,
                         enabled = keymapActions.isNotEmpty() && !isBusy,
                         onClick = onResetLayerLocal
@@ -160,7 +162,7 @@ fun KeyboardKeysSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     SecondaryActionButton(
-                        text = "Read $activeLayer from Device",
+                        text = s.keysReadFromDevice(layerLabel),
                         icon = Icons.Default.Download,
                         enabled = isOnline && !isBusy,
                         onClick = {
@@ -188,7 +190,7 @@ fun KeyboardKeysSection(
                     )
 
                     PrimaryActionButton(
-                        text = "Apply $activeLayer Keymap",
+                        text = s.keysApplyKeymap(layerLabel),
                         icon = Icons.Default.Save,
                         enabled = isOnline && !isBusy,
                         onClick = {
@@ -220,24 +222,24 @@ fun KeyboardKeysSection(
             }
         },
         rightContent = {
-            val actionSummary = describeS75Action(currentAction)
+            val actionSummary = describeS75Action(currentAction, s)
             SettingsCard(
-                title = if (keyDef != null) "Assign Key: ${keyDef.name}" else "Key Assignment",
+                title = if (keyDef != null) s.keysAssignSelectedTitle(keyDef.name) else s.keysAssignTitle,
                 subtitle = if (keyDef != null) {
-                    "HID 0x%02X · Current: %s".format(keyDef.code, actionSummary)
+                    s.keysHidCurrentFmt(keyDef.code, actionSummary)
                 } else {
-                    "Click any key on the keyboard layout to assign an action"
+                    s.keysClickToAssignHint
                 }
             ) {
                 if (keyDef == null) {
                     Text(
-                        text = "No key selected. Left-click a keycap on the 80-key layout to view and modify its Base or Fn binding.",
+                        text = s.keysNoKeySelectedBody,
                         fontSize = 13.sp,
                         color = StudioColors.TextMuted
                     )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        KEY_ASSIGN_OPTIONS.forEach { opt ->
+                        keyAssignOptions.forEach { opt ->
                             val isSelected = currentAction == opt.action
                             AssignmentOptionItem(
                                 category = opt.category,
@@ -249,7 +251,7 @@ fun KeyboardKeysSection(
 
                         if (macros.isNotEmpty()) {
                             HorizontalDivider(color = StudioColors.Border, modifier = Modifier.padding(vertical = 4.dp))
-                            Text("Macros", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StudioColors.TextMuted)
+                            Text(s.tabMacros, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StudioColors.TextMuted)
                             macros.forEachIndexed { idx, macro ->
                                 val macroAction = S75ProProfile.KeyAction.Macro(idx, macro.playMode, 1)
                                 val isSelected = (currentAction as? S75ProProfile.KeyAction.Macro)?.index == idx
@@ -311,19 +313,18 @@ private fun AssignmentOptionItem(
     }
 }
 
-private fun describeS75Action(action: S75ProProfile.KeyAction): String = when (action) {
-    is S75ProProfile.KeyAction.Default -> "Default"
-    is S75ProProfile.KeyAction.Disable -> "Disabled"
-    is S75ProProfile.KeyAction.Media -> "Media (0x%04X)".format(action.usage)
-    is S75ProProfile.KeyAction.Mouse -> "Mouse (#${action.id})"
-    is S75ProProfile.KeyAction.Macro -> "Macro M${action.index + 1}"
-    is S75ProProfile.KeyAction.Key -> "Key (0x%02X)".format(action.code)
+private fun describeS75Action(action: S75ProProfile.KeyAction, s: AppStrings): String = when (action) {
+    is S75ProProfile.KeyAction.Default -> s.keysActionDefaultShort
+    is S75ProProfile.KeyAction.Disable -> s.keysActionDisabledShort
+    is S75ProProfile.KeyAction.Media -> s.keysActionMediaShort(action.usage)
+    is S75ProProfile.KeyAction.Mouse -> s.keysActionMouseShort(action.id)
+    is S75ProProfile.KeyAction.Macro -> s.keysActionMacroShort(action.index + 1)
+    is S75ProProfile.KeyAction.Key -> s.keysActionKeyShort(action.code)
 }
 
 /**
- * Shared Desktop Macro Manager Workspace used by Mouse (Tab 5) & Keyboard (Tab 4).
- * Includes Macro list, Macro details, Editor panel, Timeline/event list area, and Record/Action toolbar.
- * TODO(Phase-MacroEngine): Wire live hardware key-capture hook & onboard macro block upload.
+ * Shared Desktop Macro Manager Workspace used by Mouse (Tab 5) & Keyboard (Tab 4),
+ * localized via I18n.S.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -332,6 +333,7 @@ fun MacrosWorkspacePanel(
     onUpdateMacros: (List<UserMacro>) -> Unit,
     onPlaceholderNotice: (String) -> Unit
 ) {
+    val s = I18n.S
     var selectedMacroId by remember(macros.size) {
         mutableStateOf(macros.firstOrNull()?.id)
     }
@@ -342,16 +344,16 @@ fun MacrosWorkspacePanel(
         rightWeight = 1.45f,
         leftContent = {
             SettingsCard(
-                title = "Macros (${macros.size})",
+                title = s.macrosListTitle(macros.size),
                 headerRight = {
                     SecondaryActionButton(
-                        text = "New Macro",
+                        text = s.macrosNewBtn,
                         icon = Icons.Default.Add,
                         onClick = {
                             val nextIndex = macros.size + 1
                             val created = UserMacro(
                                 id = "macro_${System.currentTimeMillis()}",
-                                name = "Macro $nextIndex",
+                                name = s.macrosDefaultNameFmt(nextIndex),
                                 steps = emptyList()
                             )
                             onUpdateMacros(macros + created)
@@ -362,7 +364,7 @@ fun MacrosWorkspacePanel(
             ) {
                 if (macros.isEmpty()) {
                     Text(
-                        text = "No macros created yet. Click New Macro to build a sequence.",
+                        text = s.macrosEmptyHint,
                         fontSize = 12.sp,
                         color = StudioColors.TextMuted
                     )
@@ -408,7 +410,7 @@ fun MacrosWorkspacePanel(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(
-                                        text = "${m.steps.size} steps",
+                                        text = s.macrosStepsCount(m.steps.size),
                                         fontSize = 11.sp,
                                         color = StudioColors.TextMuted
                                     )
@@ -421,19 +423,18 @@ fun MacrosWorkspacePanel(
         },
         rightContent = {
             SettingsCard(
-                title = "Macro Editor",
+                title = s.macrosEditorTitle,
                 headerRight = {
-                    UnintegratedBadge("UI Shell · Chưa nối Macro Driver")
+                    UnintegratedBadge(s.macrosUnintegratedBadge)
                 }
             ) {
                 if (selectedMacro == null) {
                     Text(
-                        text = "Select or create a macro from the left panel.",
+                        text = s.macrosSelectHint,
                         fontSize = 13.sp,
                         color = StudioColors.TextSecondary
                     )
                 } else {
-                    // Macro Name + Trigger Mode + Record Toolbar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -467,9 +468,9 @@ fun MacrosWorkspacePanel(
 
                         StudioSelect(
                             options = listOf(
-                                0 to "Play Once",
-                                1 to "Repeat While Held",
-                                2 to "Toggle Loop"
+                                0 to s.macrosPlayOnce,
+                                1 to s.macrosRepeatHeld,
+                                2 to s.macrosToggleLoop
                             ),
                             selected = selectedMacro.playMode,
                             onSelect = { mode ->
@@ -477,25 +478,24 @@ fun MacrosWorkspacePanel(
                                     macros.map { if (it.id == selectedMacro.id) it.copy(playMode = mode) else it }
                                 )
                             },
-                            minWidth = 150.dp
+                            minWidth = 155.dp
                         )
                     }
 
-                    // Action / Record Toolbar
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         SecondaryActionButton(
-                            text = "Record Keys (TODO)",
+                            text = s.macrosRecordBtn,
                             icon = Icons.Default.FiberManualRecord,
                             enabled = false,
                             onClick = {
-                                onPlaceholderNotice("Live keystroke recording chưa tích hợp trong giai đoạn UI Foundation.")
+                                onPlaceholderNotice(s.macrosRecordNotice)
                             }
                         )
                         SecondaryActionButton(
-                            text = "+ 50ms Delay",
+                            text = s.macrosAddDelayBtn,
                             icon = Icons.Default.Schedule,
                             onClick = {
                                 val nextSteps = selectedMacro.steps + MacroStepItem(kind = "DELAY", ms = 50)
@@ -505,7 +505,7 @@ fun MacrosWorkspacePanel(
                             }
                         )
                         SecondaryActionButton(
-                            text = "Clear Steps",
+                            text = s.macrosClearStepsBtn,
                             icon = Icons.Default.Close,
                             enabled = selectedMacro.steps.isNotEmpty(),
                             onClick = {
@@ -515,7 +515,7 @@ fun MacrosWorkspacePanel(
                             }
                         )
                         SecondaryActionButton(
-                            text = "Delete Macro",
+                            text = s.macrosDeleteBtn,
                             icon = Icons.Default.DeleteOutline,
                             danger = true,
                             onClick = {
@@ -526,9 +526,8 @@ fun MacrosWorkspacePanel(
 
                     HorizontalDivider(color = StudioColors.Border)
 
-                    // Timeline / Event List Area
                     Text(
-                        text = "EVENT TIMELINE (${selectedMacro.steps.size} EVENTS)",
+                        text = s.macrosTimelineHeader(selectedMacro.steps.size),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.8.sp,
@@ -546,7 +545,7 @@ fun MacrosWorkspacePanel(
                     ) {
                         if (selectedMacro.steps.isEmpty()) {
                             Text(
-                                text = "0 events in sequence. Add steps or delays above.",
+                                text = s.macrosTimelineEmpty,
                                 fontSize = 12.sp,
                                 color = StudioColors.TextMuted,
                                 modifier = Modifier.align(Alignment.Center)
@@ -559,6 +558,7 @@ fun MacrosWorkspacePanel(
                                 selectedMacro.steps.forEachIndexed { stepIdx, step ->
                                     MacroStepChip(
                                         step = step,
+                                        removeTooltip = s.macrosRemoveStepTooltip,
                                         onRemove = {
                                             val next = selectedMacro.steps.toMutableList().apply { removeAt(stepIdx) }
                                             onUpdateMacros(
@@ -579,6 +579,7 @@ fun MacrosWorkspacePanel(
 @Composable
 private fun MacroStepChip(
     step: MacroStepItem,
+    removeTooltip: String,
     onRemove: () -> Unit
 ) {
     val isDelay = step.kind.equals("DELAY", ignoreCase = true)
@@ -618,7 +619,7 @@ private fun MacroStepChip(
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = "Remove step",
+                    contentDescription = removeTooltip,
                     tint = StudioColors.TextMuted,
                     modifier = Modifier.size(12.dp)
                 )
