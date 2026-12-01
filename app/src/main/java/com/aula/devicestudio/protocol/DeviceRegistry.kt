@@ -12,10 +12,14 @@ import com.aula.devicestudio.protocol.v9proplus.V9ProPlusStubDriver
  */
 object DeviceRegistry {
 
-    private val drivers: List<DeviceDriver> = listOf(
+    // Known drivers, including stubs that are not implemented yet (kept for future work).
+    private val knownDrivers: List<DeviceDriver> = listOf(
         S75ProDriver(),
         V9ProPlusStubDriver()
     )
+
+    // Only drivers with an implemented protocol (profile.verified) are exposed to the UI and to USB matching.
+    private val drivers: List<DeviceDriver> = knownDrivers.filter { it.profile.verified }
 
     fun allDrivers(): List<DeviceDriver> = drivers
 

@@ -77,9 +77,12 @@ fun HomeScreen(
 ) {
     val s = I18n.S
     val connectedSummary = (connectionState as? UsbConnectionState.Connected)?.device
-    val onlineCount = remember(drivers, connectedSummary) {
-        if (connectedSummary != null) 1 else 0
+    // Home lists only physically connected devices that have an implemented driver.
+    val connectedDrivers = remember(drivers, connectedSummary) {
+        drivers.filter { d -> connectedSummary?.matchedDriver?.profile?.id == d.profile.id }
     }
+    val onlineCount = connectedDrivers.size
+    val supportedDiscovered = remember(discoveredDevices) { discoveredDevices.filter { it.matchedDriver != null } }
     val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     val greeting = when {
         hour < 6 -> s.greetNight
@@ -136,11 +139,11 @@ fun HomeScreen(
                     color = StudioColors.TextPrimary
                 )
                 Text(
-                    text = if (connectedSummary != null) {
+                    text = if (connectedSummary != null && connectedSummary.matchedDriver != null) {
                         val linkText = if (connectedSummary.linkRole == LinkRole.USB) s.statusUsbWired else s.statusWireless24G
-                        "${connectedSummary.matchedDriver?.profile?.name ?: connectedSummary.productName} · $linkText (${connectedSummary.vidHex}:${connectedSummary.pidHex})"
-                    } else if (discoveredDevices.isNotEmpty()) {
-                        s.homeUsbDetectedHint(discoveredDevices.size)
+                        "${connectedSummary.matchedDriver.profile.name} · $linkText (${connectedSummary.vidHex}:${connectedSummary.pidHex})"
+                    } else if (supportedDiscovered.isNotEmpty()) {
+                        s.homeUsbDetectedHint(supportedDiscovered.size)
                     } else {
                         s.homeNoDeviceHint
                     },
@@ -206,10 +209,21 @@ fun HomeScreen(
         }
 
         // 3. Professional 2-Column Device Cards Grid
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        if (connectedDrivers.isEmpty()) {
+            SettingsCard(title = s.homeDevicesTitle) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(Icons.Default.Usb, contentDescription = null, tint = StudioColors.TextMuted, modifier = Modifier.size(22.dp))
+                    Text(text = s.homeNoDeviceHint, fontSize = 12.sp, color = StudioColors.TextSecondary)
+                }
+            }
+        } else BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val twoColumn = maxWidth >= 780.dp
             if (twoColumn) {
-                val rows = drivers.chunked(2)
+                val rows = connectedDrivers.chunked(2)
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     rows.forEach { pair ->
                         Row(
@@ -236,7 +250,7 @@ fun HomeScreen(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    drivers.forEach { drv ->
+                    connectedDrivers.forEach { drv ->
                         HomeDeviceCard(
                             driver = drv,
                             connectionState = connectionState,
@@ -253,10 +267,10 @@ fun HomeScreen(
 
         // 4. Live USB OTG Bus Summary
         SettingsCard(
-            title = s.homeOtgBusTitle(discoveredDevices.size),
+            title = s.homeOtgBusTitle(supportedDiscovered.size),
             subtitle = s.homeOtgBusSubtitle
         ) {
-            if (discoveredDevices.isEmpty()) {
+            if (supportedDiscovered.isEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -273,7 +287,7 @@ fun HomeScreen(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    discoveredDevices.forEach { dev ->
+                    supportedDiscovered.forEach { dev ->
                         val isClaimed = connectedSummary?.device?.deviceId == dev.device.deviceId
                         val interaction = remember { MutableInteractionSource() }
                         val hovered by interaction.collectIsHoveredAsState()
