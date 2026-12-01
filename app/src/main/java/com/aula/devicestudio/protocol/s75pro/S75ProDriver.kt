@@ -1,9 +1,13 @@
 package com.aula.devicestudio.protocol.s75pro
 
 import com.aula.devicestudio.protocol.DeviceDriver
+import com.aula.devicestudio.protocol.DeviceFeature
 import com.aula.devicestudio.protocol.DeviceInfoResult
 import com.aula.devicestudio.protocol.DeviceProfile
 import com.aula.devicestudio.protocol.DriverPresetAction
+import com.aula.devicestudio.protocol.FeatureApplyOutcome
+import com.aula.devicestudio.protocol.FeatureCapability
+import com.aula.devicestudio.protocol.FeatureSupport
 import com.aula.devicestudio.protocol.LinkRole
 import com.aula.devicestudio.protocol.OnboardConfigSnapshot
 import com.aula.devicestudio.protocol.PacketParseResult
@@ -26,6 +30,37 @@ import java.util.Locale
 class S75ProDriver : DeviceDriver {
 
     override val profile: DeviceProfile = S75ProProfile.PROFILE
+
+    override fun capabilities(): Map<DeviceFeature, FeatureCapability> = mapOf(
+        DeviceFeature.KB_LIGHTING to FeatureCapability(DeviceFeature.KB_LIGHTING, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
+        DeviceFeature.KB_SIDE_BAR to FeatureCapability(DeviceFeature.KB_SIDE_BAR, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
+        DeviceFeature.KB_PER_KEY_RGB to FeatureCapability(DeviceFeature.KB_PER_KEY_RGB, FeatureSupport.READ_WRITE_SUPPORTED, verified = true, confirmsWrite = false),
+        DeviceFeature.KB_KEYMAP to FeatureCapability(DeviceFeature.KB_KEYMAP, FeatureSupport.READ_WRITE_SUPPORTED, verified = true, confirmsWrite = false),
+        DeviceFeature.KB_SETTINGS to FeatureCapability(DeviceFeature.KB_SETTINGS, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
+        DeviceFeature.KB_SCREEN to FeatureCapability(DeviceFeature.KB_SCREEN, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false)
+    )
+
+    @Suppress("UNCHECKED_CAST")
+    override fun applyFeature(
+        transport: UsbHostManager,
+        linkRole: LinkRole,
+        feature: DeviceFeature,
+        value: Any
+    ): FeatureApplyOutcome {
+        return when (feature) {
+            DeviceFeature.KB_SIDE_BAR -> {
+                val mode = value as? Int ?: return FeatureApplyOutcome.Failed("Invalid bar mode")
+                applyBarLight(transport, linkRole, mode)
+                FeatureApplyOutcome.SentUnconfirmed
+            }
+            DeviceFeature.KB_SETTINGS -> {
+                val settings = value as? Map<String, Int> ?: return FeatureApplyOutcome.Failed("Invalid settings map")
+                applySettings(transport, linkRole, settings)
+                FeatureApplyOutcome.SentUnconfirmed
+            }
+            else -> FeatureApplyOutcome.Unsupported
+        }
+    }
 
     private val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
 

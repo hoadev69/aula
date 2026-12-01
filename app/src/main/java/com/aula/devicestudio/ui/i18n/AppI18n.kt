@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
+import com.aula.devicestudio.protocol.LiveApplyStatus
 import java.util.Locale
 
 enum class AppLanguage(
@@ -483,7 +484,29 @@ class AppStrings {
     lateinit var hexSendTxBtn: String
     lateinit var hexLiveStreamHeader: (Int) -> String
     lateinit var hexEmptyLogs: String
+
+    // Live Apply Sync Statuses
+    lateinit var liveStatusSelected: String
+    lateinit var liveStatusPending: String
+    lateinit var liveStatusApplying: String
+    lateinit var liveStatusApplied: String
+    lateinit var liveStatusSentUnconfirmed: String
+    lateinit var liveStatusReadback: String
+    lateinit var liveStatusFailed: String
+    lateinit var liveStatusUnsupported: String
+    lateinit var liveStatusUnknown: String
     // JVM allows max 255 constructor args; AppStrings has ~390 fields, so they are lateinit properties.
+    fun liveStatusLabel(status: LiveApplyStatus): String = when (status) {
+        LiveApplyStatus.SELECTED -> liveStatusSelected
+        LiveApplyStatus.PENDING -> liveStatusPending
+        LiveApplyStatus.APPLYING -> liveStatusApplying
+        LiveApplyStatus.APPLIED -> liveStatusApplied
+        LiveApplyStatus.SENT_UNCONFIRMED -> liveStatusSentUnconfirmed
+        LiveApplyStatus.READBACK -> liveStatusReadback
+        LiveApplyStatus.FAILED -> liveStatusFailed
+        LiveApplyStatus.UNSUPPORTED -> liveStatusUnsupported
+        LiveApplyStatus.UNKNOWN -> liveStatusUnknown
+    }
     /**
      * Translates dynamic hardware/profile strings (lighting effect names, spec labels, taglines)
      * in the UI layer without modifying untouchable driver/profile classes.
@@ -975,6 +998,15 @@ val EnStrings = AppStrings().apply {
     hexSendTxBtn = "Send TX"
     hexLiveStreamHeader = { n -> "LIVE PACKET STREAM ($n)" }
     hexEmptyLogs = "No TX/RX packets recorded yet."
+    liveStatusSelected = "Draft (Offline)"
+    liveStatusPending = "Pending…"
+    liveStatusApplying = "Applying…"
+    liveStatusApplied = "Applied"
+    liveStatusSentUnconfirmed = "Sent (Unconfirmed)"
+    liveStatusReadback = "Synced from Device"
+    liveStatusFailed = "Apply Failed"
+    liveStatusUnsupported = "Unsupported by Driver"
+    liveStatusUnknown = "Capability Unknown"
 }
 
 val ViStrings = AppStrings().apply {
@@ -1391,6 +1423,15 @@ val ViStrings = AppStrings().apply {
     hexSendTxBtn = "Gửi TX"
     hexLiveStreamHeader = { n -> "LUỒNG GÓI TIN TRỰC TIẾP ($n)" }
     hexEmptyLogs = "Chưa có gói tin TX/RX nào được ghi nhận."
+    liveStatusSelected = "Nháp (Chưa kết nối)"
+    liveStatusPending = "Đang chờ gửi…"
+    liveStatusApplying = "Đang áp dụng…"
+    liveStatusApplied = "Đã áp dụng"
+    liveStatusSentUnconfirmed = "Đã gửi (Chưa xác nhận)"
+    liveStatusReadback = "Đã đọc từ thiết bị"
+    liveStatusFailed = "Gửi thất bại"
+    liveStatusUnsupported = "Driver chưa hỗ trợ"
+    liveStatusUnknown = "Chưa rõ hỗ trợ"
 }
 
 fun stringsForLanguage(language: AppLanguage): AppStrings = when (language) {

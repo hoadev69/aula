@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -76,10 +77,12 @@ import com.aula.devicestudio.protocol.DeviceKind
 import com.aula.devicestudio.protocol.DeviceRegistry
 import com.aula.devicestudio.protocol.DriverPresetAction
 import com.aula.devicestudio.protocol.LinkRole
+import com.aula.devicestudio.protocol.LiveApplyEngine
 import com.aula.devicestudio.protocol.OnboardConfigSnapshot
 import com.aula.devicestudio.protocol.TransferMode
 import com.aula.devicestudio.protocol.s75pro.S75ProDriver
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
+import com.aula.devicestudio.protocol.toActiveSession
 import com.aula.devicestudio.ui.components.AppHeader
 import com.aula.devicestudio.ui.components.HomeScreen
 import com.aula.devicestudio.ui.components.KeyboardShell
@@ -182,6 +185,16 @@ private fun AulaDeviceStudioAppShell(
     val connectionState by usbHostManager.connectionState.collectAsState()
     val discoveredDevices by usbHostManager.discoveredDevices.collectAsState()
     val logs by usbHostManager.logs.collectAsState()
+
+    val liveApplyEngine = remember(usbHostManager, scope) {
+        LiveApplyEngine(scope = scope, usbHostManager = usbHostManager)
+    }
+    LaunchedEffect(connectionState) {
+        liveApplyEngine.onSessionChanged(connectionState.toActiveSession())
+    }
+    DisposableEffect(liveApplyEngine) {
+        onDispose { liveApplyEngine.cancelAll() }
+    }
 
     val registeredDrivers = remember { DeviceRegistry.allDrivers() }
     val connectedState = connectionState as? UsbConnectionState.Connected
@@ -427,6 +440,7 @@ private fun AulaDeviceStudioAppShell(
                                     MouseShell(
                                         driver = selectedDriver,
                                         connectionState = connectionState,
+                                        liveApplyEngine = liveApplyEngine,
                                         deviceInfo = deviceInfoMap[selectedDriver.profile.id],
                                         selectedTab = selectedMouseTab,
                                         onSelectTab = { selectedMouseTab = it },
@@ -451,6 +465,7 @@ private fun AulaDeviceStudioAppShell(
                                         driver = selectedDriver,
                                         scope = scope,
                                         usbHostManager = usbHostManager,
+                                        liveApplyEngine = liveApplyEngine,
                                         backupManager = backupManager,
                                         connectionState = connectionState,
                                         deviceInfo = deviceInfoMap[selectedDriver.profile.id],

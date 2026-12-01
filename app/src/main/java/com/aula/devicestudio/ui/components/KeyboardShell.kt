@@ -32,6 +32,7 @@ import com.aula.devicestudio.backup.ConfigBackupManager
 import com.aula.devicestudio.protocol.DeviceDriver
 import com.aula.devicestudio.protocol.DeviceInfoResult
 import com.aula.devicestudio.protocol.LinkRole
+import com.aula.devicestudio.protocol.LiveApplyEngine
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
 import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.model.KeyboardTab
@@ -52,6 +53,7 @@ fun KeyboardShell(
     driver: DeviceDriver,
     scope: CoroutineScope,
     usbHostManager: UsbHostManager,
+    liveApplyEngine: LiveApplyEngine,
     backupManager: ConfigBackupManager,
     connectionState: UsbConnectionState,
     deviceInfo: DeviceInfoResult?,
