@@ -13,12 +13,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,7 +31,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aula.devicestudio.protocol.DeviceDriver
+import com.aula.devicestudio.protocol.DeviceFeature
+import com.aula.devicestudio.protocol.KbLightingConfig
 import com.aula.devicestudio.protocol.LinkRole
+import com.aula.devicestudio.protocol.LiveApplyEngine
 import com.aula.devicestudio.protocol.s75pro.S75ProDriver
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
 import com.aula.devicestudio.ui.i18n.I18n
@@ -67,6 +70,7 @@ fun LightingPanel(
     driver: DeviceDriver,
     scope: CoroutineScope,
     usbHostManager: UsbHostManager,
+    liveApplyEngine: LiveApplyEngine,
     isOnline: Boolean,
     linkRole: LinkRole,
     perKeyColors: Map<Int, Triple<Int, Int, Int>>,
@@ -106,6 +110,47 @@ fun LightingPanel(
     val supportsColor = (selectedMode.caps and 0x10) != 0
     val supportsSpeed = (selectedMode.caps and 0x02) != 0
     val supportsBrightness = selectedMode.mode != 0
+
+    val featureStates by liveApplyEngine.featureStates.collectAsState()
+    val lightingSyncState = featureStates[driver.profile.id to DeviceFeature.KB_LIGHTING]
+        ?: liveApplyEngine.stateFor(driver, DeviceFeature.KB_LIGHTING)
+    val barSyncState = featureStates[driver.profile.id to DeviceFeature.KB_SIDE_BAR]
+        ?: liveApplyEngine.stateFor(driver, DeviceFeature.KB_SIDE_BAR)
+
+    fun submitLighting(
+        debounceMs: Long,
+        mode: S75ProProfile.LightModeDef = selectedMode,
+        color: Triple<Int, Int, Int> = primaryColor,
+        isColorful: Boolean = colorful,
+        bright: Int = brightness,
+        spd: Int = speed,
+        dir: Int = direction
+    ) {
+        val cfg = KbLightingConfig(
+            mode = mode.mode,
+            r = color.first.coerceIn(0, 255),
+            g = color.second.coerceIn(0, 255),
+            b = color.third.coerceIn(0, 255),
+            colorful = isColorful,
+            brightness = bright,
+            speed = spd,
+            direction = dir
+        )
+        liveApplyEngine.submit(
+            driver = driver,
+            feature = DeviceFeature.KB_LIGHTING,
+            value = cfg,
+            debounceMs = debounceMs,
+            validator = { v ->
+                val c = v as? KbLightingConfig ?: return@submit "Invalid lighting config"
+                if (c.brightness !in 0..10 || c.speed !in 0..10 || c.direction !in 0..1) {
+                    "Lighting parameter out of range"
+                } else {
+                    null
+                }
+            }
+        )
+    }
 
     ContentGrid(
         leftWeight = 1.35f,
@@ -179,13 +224,19 @@ fun LightingPanel(
         rightContent = {
             SettingsCard(
                 title = s.lightEffectsTitle,
-                subtitle = s.lightEffectsSubtitle
+                subtitle = s.lightEffectsSubtitle,
+                headerRight = { LiveApplyStatusBadge(lightingSyncState.status) }
             ) {
                 StudioSelect(
                     label = s.lightEffectModeLabel,
                     options = S75ProProfile.LIGHT_MODES.map { it to "${it.mode}. ${s.trDynamic(it.name)}" },
                     selected = selectedMode,
-                    onSelect = { selectedMode = it },
+                    onSelect = { mode ->
+                        selectedMode = mode
+                        val nextColorful = mode.mode in listOf(6, 8, 11, 12, 13)
+                        colorful = nextColorful
+                        submitLighting(0L, mode = mode, isColorful = nextColorful)
+                    },
                     minWidth = 190.dp
                 )
 
@@ -193,7 +244,11 @@ fun LightingPanel(
                     label = s.lightBrightnessLabel,
                     valueText = "$brightness / 10",
                     value = brightness.toFloat(),
-                    onValueChange = { brightness = it.roundToInt().coerceIn(0, 10) },
+                    onValueChange = {
+                        val v = it.roundToInt().coerceIn(0, 10)
+                        brightness = v
+                        submitLighting(180L, bright = v)
+                    },
                     valueRange = 0f..10f,
                     steps = 9,
                     enabled = supportsBrightness
@@ -203,7 +258,11 @@ fun LightingPanel(
                     label = s.lightSpeedLabel,
                     valueText = "$speed / 10",
                     value = speed.toFloat(),
-                    onValueChange = { speed = it.roundToInt().coerceIn(0, 10) },
+                    onValueChange = {
+                        val v = it.roundToInt().coerceIn(0, 10)
+                        speed = v
+                        submitLighting(180L, spd = v)
+                    },
                     valueRange = 0f..10f,
                     steps = 9,
                     enabled = supportsSpeed
@@ -213,7 +272,10 @@ fun LightingPanel(
                     SegmentedControl(
                         options = listOf(0 to s.lightDirLeftToRight, 1 to s.lightDirRightToLeft),
                         selected = direction,
-                        onSelect = { direction = it },
+                        onSelect = {
+                            direction = it
+                            submitLighting(0L, dir = it)
+                        },
                         enabled = supportsSpeed
                     )
                 }
@@ -224,7 +286,10 @@ fun LightingPanel(
                     label = s.lightRainbowLabel,
                     description = s.lightRainbowDesc,
                     checked = colorful,
-                    onCheckedChange = { colorful = it },
+                    onCheckedChange = {
+                        colorful = it
+                        submitLighting(0L, isColorful = it)
+                    },
                     enabled = selectedMode.mode != 0
                 )
 
@@ -269,53 +334,20 @@ fun LightingPanel(
                                     )
                                     .clickable {
                                         onSelectPrimaryColor(c)
+                                        val nextColorful = if (supportsColor) false else colorful
                                         if (supportsColor) colorful = false
+                                        submitLighting(0L, color = c, isColorful = nextColorful)
                                     }
                             )
                         }
                     }
                 }
-
-                PrimaryActionButton(
-                    text = s.lightApplyEffectBtn,
-                    icon = Icons.Default.Bolt,
-                    enabled = isOnline && !isBusy,
-                    onClick = {
-                        onSetBusy(true)
-                        scope.launch {
-                            try {
-                                withContext(Dispatchers.IO) {
-                                    (driver as? S75ProDriver)?.applyLighting(
-                                        transport = usbHostManager,
-                                        linkRole = linkRole,
-                                        mode = selectedMode.mode,
-                                        r = primaryColor.first,
-                                        g = primaryColor.second,
-                                        b = primaryColor.third,
-                                        colorful = colorful,
-                                        brightness = brightness,
-                                        speed = speed,
-                                        direction = direction
-                                    )
-                                    usbHostManager.log(
-                                        LogLevel.INFO,
-                                        "Applied Lighting: mode=${selectedMode.name}, bright=$brightness, speed=$speed, dir=$direction"
-                                    )
-                                }
-                            } catch (e: Exception) {
-                                usbHostManager.log(LogLevel.ERROR, "Lighting apply error: ${e.message}")
-                            } finally {
-                                onSetBusy(false)
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
 
             SettingsCard(
                 title = s.lightSideBarTitle,
-                subtitle = s.lightSideBarSubtitle
+                subtitle = s.lightSideBarSubtitle,
+                headerRight = { LiveApplyStatusBadge(barSyncState.status) }
             ) {
                 StudioSelect(
                     label = s.lightSideBarEffectLabel,
@@ -323,31 +355,15 @@ fun LightingPanel(
                         b to "%s (0x%02X)".format(s.trDynamic(b.name), b.mode)
                     },
                     selected = selectedBarMode,
-                    onSelect = { selectedBarMode = it }
-                )
-                SecondaryActionButton(
-                    text = s.lightApplySideBarBtn,
-                    enabled = isOnline && !isBusy,
-                    onClick = {
-                        onSetBusy(true)
-                        scope.launch {
-                            try {
-                                withContext(Dispatchers.IO) {
-                                    (driver as? S75ProDriver)?.applyBarLight(
-                                        transport = usbHostManager,
-                                        linkRole = linkRole,
-                                        mode = selectedBarMode.mode
-                                    )
-                                    usbHostManager.log(LogLevel.INFO, "Applied Side Bar: ${selectedBarMode.name}")
-                                }
-                            } catch (e: Exception) {
-                                usbHostManager.log(LogLevel.ERROR, "Side Bar error: ${e.message}")
-                            } finally {
-                                onSetBusy(false)
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
+                    onSelect = {
+                        selectedBarMode = it
+                        liveApplyEngine.submit(
+                            driver = driver,
+                            feature = DeviceFeature.KB_SIDE_BAR,
+                            value = it.mode,
+                            debounceMs = 0L
+                        )
+                    }
                 )
             }
         }

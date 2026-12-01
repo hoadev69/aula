@@ -162,3 +162,14 @@ sealed class FeatureApplyOutcome {
     data class Failed(val reason: String) : FeatureApplyOutcome()
     data object Unsupported : FeatureApplyOutcome()
 }
+
+data class KbLightingConfig(
+    val mode: Int,
+    val r: Int,
+    val g: Int,
+    val b: Int,
+    val colorful: Boolean,
+    val brightness: Int,
+    val speed: Int,
+    val direction: Int
+)

@@ -369,13 +369,6 @@ private fun MouseDpiSection(
 ) {
     val s = I18n.S
     val quickPresets = remember { listOf(400, 800, 1600, 3200, 6400) }
-    val syncColor = when (dpiSyncState.status) {
-        LiveApplyStatus.APPLIED, LiveApplyStatus.READBACK -> StudioColors.AccentGreen
-        LiveApplyStatus.PENDING, LiveApplyStatus.APPLYING, LiveApplyStatus.SENT_UNCONFIRMED -> StudioColors.PrimaryLight
-        LiveApplyStatus.FAILED -> StudioColors.AccentRed
-        LiveApplyStatus.UNSUPPORTED, LiveApplyStatus.UNKNOWN -> StudioColors.AccentAmber
-        LiveApplyStatus.SELECTED -> StudioColors.TextSecondary
-    }
     ContentGrid(
         leftWeight = 1.45f,
         rightWeight = 1f,
@@ -385,7 +378,7 @@ private fun MouseDpiSection(
                 subtitle = s.dpiStagesSubtitle,
                 headerRight = {
                     if (driver.profile.verified) {
-                        StatusBadge(text = s.liveStatusLabel(dpiSyncState.status), color = syncColor)
+                        LiveApplyStatusBadge(dpiSyncState.status)
                     } else {
                         UnintegratedBadge(s.dpiUnintegratedBadge)
                     }

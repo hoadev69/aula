@@ -149,6 +149,7 @@ fun KeyboardShell(
                 driver = driver,
                 scope = scope,
                 usbHostManager = usbHostManager,
+                liveApplyEngine = liveApplyEngine,
                 isOnline = isOnline,
                 linkRole = linkRole,
                 perKeyColors = perKeyColors,
@@ -200,6 +201,7 @@ fun KeyboardShell(
             KeyboardTab.CONFIGURATION -> SettingsBackupPanel(
                 backupManager = backupManager,
                 usbHostManager = usbHostManager,
+                liveApplyEngine = liveApplyEngine,
                 scope = scope,
                 activeDriver = driver,
                 isOnline = isOnline,

@@ -8,6 +8,7 @@ import com.aula.devicestudio.protocol.DriverPresetAction
 import com.aula.devicestudio.protocol.FeatureApplyOutcome
 import com.aula.devicestudio.protocol.FeatureCapability
 import com.aula.devicestudio.protocol.FeatureSupport
+import com.aula.devicestudio.protocol.KbLightingConfig
 import com.aula.devicestudio.protocol.LinkRole
 import com.aula.devicestudio.protocol.OnboardConfigSnapshot
 import com.aula.devicestudio.protocol.PacketParseResult
@@ -48,6 +49,22 @@ class S75ProDriver : DeviceDriver {
         value: Any
     ): FeatureApplyOutcome {
         return when (feature) {
+            DeviceFeature.KB_LIGHTING -> {
+                val cfg = value as? KbLightingConfig ?: return FeatureApplyOutcome.Failed("Invalid lighting config")
+                applyLighting(
+                    transport = transport,
+                    linkRole = linkRole,
+                    mode = cfg.mode,
+                    r = cfg.r,
+                    g = cfg.g,
+                    b = cfg.b,
+                    colorful = cfg.colorful,
+                    brightness = cfg.brightness,
+                    speed = cfg.speed,
+                    direction = cfg.direction
+                )
+                FeatureApplyOutcome.SentUnconfirmed
+            }
             DeviceFeature.KB_SIDE_BAR -> {
                 val mode = value as? Int ?: return FeatureApplyOutcome.Failed("Invalid bar mode")
                 applyBarLight(transport, linkRole, mode)
