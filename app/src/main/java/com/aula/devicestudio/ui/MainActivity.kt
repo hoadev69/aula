@@ -71,6 +71,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.IntentCompat
 import com.aula.devicestudio.backup.ConfigBackupManager
+import com.aula.devicestudio.protocol.AutoClockSyncCoordinator
 import com.aula.devicestudio.protocol.DeviceDriver
 import com.aula.devicestudio.protocol.DeviceInfoResult
 import com.aula.devicestudio.protocol.DeviceKind
@@ -111,7 +112,10 @@ import com.aula.devicestudio.usb.ConsoleLogEntry
 import com.aula.devicestudio.usb.LogLevel
 import com.aula.devicestudio.usb.UsbConnectionState
 import com.aula.devicestudio.usb.UsbHostManager
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -120,12 +124,21 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var usbHostManager: UsbHostManager
     private lateinit var backupManager: ConfigBackupManager
+    private lateinit var activityScope: CoroutineScope
+    private lateinit var autoClockSync: AutoClockSyncCoordinator
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         usbHostManager = UsbHostManager(applicationContext)
         backupManager = ConfigBackupManager(applicationContext)
+        activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        autoClockSync = AutoClockSyncCoordinator(activityScope, usbHostManager)
+        activityScope.launch {
+            usbHostManager.connectionState.collect { state ->
+                autoClockSync.onSessionChanged(state.toActiveSession())
+            }
+        }
         usbHostManager.registerReceivers()
 
         handleUsbIntent(intent)
@@ -147,6 +160,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        autoClockSync.dispose()
+        activityScope.cancel()
         usbHostManager.unregisterReceivers()
         usbHostManager.disconnect()
         super.onDestroy()

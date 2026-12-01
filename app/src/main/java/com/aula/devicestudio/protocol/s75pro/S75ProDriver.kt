@@ -38,7 +38,8 @@ class S75ProDriver : DeviceDriver {
         DeviceFeature.KB_PER_KEY_RGB to FeatureCapability(DeviceFeature.KB_PER_KEY_RGB, FeatureSupport.READ_WRITE_SUPPORTED, verified = true, confirmsWrite = false),
         DeviceFeature.KB_KEYMAP to FeatureCapability(DeviceFeature.KB_KEYMAP, FeatureSupport.READ_WRITE_SUPPORTED, verified = true, confirmsWrite = false),
         DeviceFeature.KB_SETTINGS to FeatureCapability(DeviceFeature.KB_SETTINGS, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
-        DeviceFeature.KB_SCREEN to FeatureCapability(DeviceFeature.KB_SCREEN, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false)
+        DeviceFeature.KB_SCREEN to FeatureCapability(DeviceFeature.KB_SCREEN, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
+        DeviceFeature.KB_CLOCK_SYNC to FeatureCapability(DeviceFeature.KB_CLOCK_SYNC, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false)
     )
 
     @Suppress("UNCHECKED_CAST")
@@ -73,6 +74,10 @@ class S75ProDriver : DeviceDriver {
             DeviceFeature.KB_SETTINGS -> {
                 val settings = value as? Map<String, Int> ?: return FeatureApplyOutcome.Failed("Invalid settings map")
                 applySettings(transport, linkRole, settings)
+                FeatureApplyOutcome.SentUnconfirmed
+            }
+            DeviceFeature.KB_CLOCK_SYNC -> {
+                syncTime(transport, linkRole, slot = 1)
                 FeatureApplyOutcome.SentUnconfirmed
             }
             else -> FeatureApplyOutcome.Unsupported

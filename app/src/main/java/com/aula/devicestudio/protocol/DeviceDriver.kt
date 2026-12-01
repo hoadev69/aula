@@ -146,7 +146,8 @@ enum class DeviceFeature(val key: String, val kind: DeviceKind) {
     KB_PER_KEY_RGB("per_key_rgb", DeviceKind.KEYBOARD),
     KB_KEYMAP("keymap", DeviceKind.KEYBOARD),
     KB_SETTINGS("kb_settings", DeviceKind.KEYBOARD),
-    KB_SCREEN("screen", DeviceKind.KEYBOARD)
+    KB_SCREEN("screen", DeviceKind.KEYBOARD),
+    KB_CLOCK_SYNC("clock_sync", DeviceKind.KEYBOARD)
 }
 
 data class FeatureCapability(
