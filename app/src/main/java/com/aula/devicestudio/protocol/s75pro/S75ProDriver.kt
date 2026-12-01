@@ -678,17 +678,27 @@ class S75ProDriver : DeviceDriver {
         transport: UsbHostManager,
         frames: List<S75ProProfile.ScreenFrame>,
         slot: Int = 1,
+        linkRole: LinkRole = LinkRole.USB,
+        isCancelled: () -> Boolean = { false },
         onProgress: ((done: Int, total: Int) -> Unit)? = null
     ): Boolean {
-        if (frames.isEmpty()) return false
+        if (linkRole != LinkRole.USB) return false
+        if (frames.isEmpty() || frames.size > S75ProProfile.Screen.MAX_FRAMES) return false
+        val safeSlot = slot.coerceIn(1, 2)
         val (data, chunks) = S75ProProfile.buildScreenImage(frames)
         usbCmd(transport, S75ProProfile.Op.BEGIN)
-        usbCmd(transport, S75ProProfile.Op.SCREEN, b2 = slot, count = chunks)
+        usbCmd(transport, S75ProProfile.Op.SCREEN, b2 = safeSlot, count = chunks)
         val chunkSize = S75ProProfile.Screen.CHUNK_SIZE
         for (i in 0 until chunks) {
+            if (isCancelled() || Thread.currentThread().isInterrupted ||
+                transport.connectionState.value !is UsbConnectionState.Connected
+            ) {
+                usbCmd(transport, S75ProProfile.Op.END, readback = false)
+                return false
+            }
             val start = i * chunkSize
             val chunk = data.copyOfRange(start, start + chunkSize)
-            transport.transferInterrupt(chunk, timeoutMs = 800, readResponse = false)
+            transport.transferInterrupt(chunk, timeoutMs = 800, readResponse = false, quiet = true)
             onProgress?.invoke(i + 1, chunks)
             Thread.sleep(10)
         }

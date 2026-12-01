@@ -366,6 +366,13 @@ class AppStrings {
     lateinit var screenUploadCardTitle: String
     lateinit var screenUploadCardSubtitle: String
     lateinit var screenUploadTestBtn: String
+    lateinit var screenUploadSelectedBtn: String
+    lateinit var screenCancelUploadBtn: String
+    lateinit var screenPreviewDraftBadge: String
+    lateinit var screenPreviewUploadedBadge: (Int) -> String
+    lateinit var screenFramesInfoFmt: (Int) -> String
+    lateinit var screenBrightnessUnsupported: String
+    lateinit var screenInvalidImageErr: String
     lateinit var screenPreparingFrame: String
     lateinit var screenUploadingProgressFmt: (Int, Int, Int) -> String
     lateinit var screenChooseMediaBtn: String
@@ -889,9 +896,16 @@ val EnStrings = AppStrings().apply {
     screenUploadCardTitle = "Frame & Animation Upload"
     screenUploadCardSubtitle = "Max 141 frames · 4096-byte USB Interrupt chunks · Min 30ms frame delay"
     screenUploadTestBtn = "Upload RGB565 Test Frame"
+    screenUploadSelectedBtn = "Upload to TFT Screen"
+    screenCancelUploadBtn = "Cancel Upload"
+    screenPreviewDraftBadge = "Local Preview (Not Uploaded)"
+    screenPreviewUploadedBadge = { slot -> "Sent to Slot $slot (Unconfirmed)" }
+    screenFramesInfoFmt = { n -> "135 × 240 · $n frame(s)" }
+    screenBrightnessUnsupported = "TFT brightness control is not exposed by the S75 Pro aula04 protocol"
+    screenInvalidImageErr = "Unable to decode selected image or GIF"
     screenPreparingFrame = "Preparing 135×240 RGB565 frame…"
     screenUploadingProgressFmt = { done, total, pct -> "Uploading: %d / %d chunks (%d%%)".format(done, total, pct) }
-    screenChooseMediaBtn = "Choose Image / GIF (Pending)"
+    screenChooseMediaBtn = "Choose Image / GIF"
     screenChooseMediaNotice = "Image/GIF media decoder will be connected in the Screen Media phase."
     screenUsbRequiredNote = "Bulk TFT frame upload requires USB Wired mode (aula04 4KB chunks)."
     screenLibraryTitle = "Image / GIF Library & Media Slots"
@@ -1321,9 +1335,16 @@ val ViStrings = AppStrings().apply {
     screenUploadCardTitle = "Tải ảnh & Hoạt ảnh lên màn hình"
     screenUploadCardSubtitle = "Tối đa 141 khung hình · Gói USB Interrupt 4096B · Độ trễ tối thiểu 30ms"
     screenUploadTestBtn = "Tải khung màu RGB565 mẫu"
+    screenUploadSelectedBtn = "Tải ảnh lên màn hình TFT"
+    screenCancelUploadBtn = "Hủy truyền"
+    screenPreviewDraftBadge = "Xem trước cục bộ (Chưa gửi)"
+    screenPreviewUploadedBadge = { slot -> "Đã gửi Ô nhớ $slot (Chưa xác nhận)" }
+    screenFramesInfoFmt = { n -> "135 × 240 · $n khung hình" }
+    screenBrightnessUnsupported = "Giao thức aula04 của S75 Pro không hỗ trợ chỉnh độ sáng TFT riêng"
+    screenInvalidImageErr = "Không thể giải mã tệp ảnh hoặc GIF đã chọn"
     screenPreparingFrame = "Đang tạo khung hình 135×240 RGB565…"
     screenUploadingProgressFmt = { done, total, pct -> "Đang truyền: %d / %d gói (%d%%)".format(done, total, pct) }
-    screenChooseMediaBtn = "Chọn Ảnh / GIF (Chờ tích hợp)"
+    screenChooseMediaBtn = "Chọn Ảnh / GIF"
     screenChooseMediaNotice = "Bộ giải mã tệp ảnh/GIF sẽ được nối ở giai đoạn Screen Media."
     screenUsbRequiredNote = "Tải khung hình TFT dung lượng lớn yêu cầu kết nối cáp USB trực tiếp (gói 4KB aula04)."
     screenLibraryTitle = "Thư viện Ảnh / GIF & Quản lý ô nhớ"
