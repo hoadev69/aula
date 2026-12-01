@@ -598,7 +598,13 @@ private fun AulaDeviceStudioAppShell(
                                                 }
                                             }
                                         },
-                                        onKeyRightClick = { code -> selectedKeycode = code },
+                                        onKeyRightClick = { code ->
+                                            selectedKeycode = code
+                                            if (perKeyColors.containsKey(code)) {
+                                                perKeyDirty = true
+                                                perKeyColors = perKeyColors - code
+                                            }
+                                        },
                                         activeLayer = activeLayer,
                                         onSelectLayer = { activeLayer = it },
                                         paintTool = paintTool,

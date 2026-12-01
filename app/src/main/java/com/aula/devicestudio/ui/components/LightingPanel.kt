@@ -48,16 +48,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+// Exact PRESET_COLORS from ref-aulatoolkit/src/renderer/src/components/ui.tsx
 private val LIGHTING_SWATCHES = listOf(
+    Triple(255, 255, 255), // White
     Triple(255, 90, 31),   // AULA Orange
-    Triple(255, 255, 255), // Pure White
-    Triple(239, 68, 68),   // Red
-    Triple(245, 158, 11),  // Amber
-    Triple(34, 197, 94),   // Green
-    Triple(6, 182, 212),   // Cyan
-    Triple(59, 130, 246),  // Blue
-    Triple(168, 85, 247),  // Purple
-    Triple(236, 72, 153)   // Pink
+    Triple(255, 0, 0),     // Red
+    Triple(255, 160, 0),   // Amber
+    Triple(255, 230, 0),   // Yellow
+    Triple(0, 255, 80),    // Green
+    Triple(0, 220, 255),   // Cyan
+    Triple(0, 90, 255),    // Blue
+    Triple(160, 0, 255),   // Purple
+    Triple(255, 0, 200)    // Pink
 )
 
 /**
@@ -104,12 +106,17 @@ fun LightingPanel(
     var speed by remember { mutableStateOf(3) }
     var direction by remember { mutableStateOf(0) }
     var colorful by remember(selectedMode.mode) {
-        mutableStateOf(selectedMode.mode in listOf(6, 8, 11, 12, 13))
+        mutableStateOf(selectedMode.mode in listOf(11, 12, 13))
     }
 
-    val supportsColor = (selectedMode.caps and 0x10) != 0
+    // Exact CAP bitmask from ref-aulatoolkit LightingPanel.tsx:
+    // BRIGHTNESS=0x01, SPEED=0x02, DIR_LR=0x04, DIR_UD=0x08, COLORFUL=0x10, COLOR=0x20
+    val supportsBrightness = (selectedMode.caps and 0x01) != 0
     val supportsSpeed = (selectedMode.caps and 0x02) != 0
-    val supportsBrightness = selectedMode.mode != 0
+    val supportsDirLR = (selectedMode.caps and 0x04) != 0
+    val supportsDirUD = (selectedMode.caps and 0x08) != 0
+    val supportsColorful = (selectedMode.caps and 0x10) != 0
+    val supportsColor = (selectedMode.caps and 0x20) != 0
 
     val featureStates by liveApplyEngine.featureStates.collectAsState()
     val lightingSyncState = featureStates[driver.profile.id to DeviceFeature.KB_LIGHTING]
@@ -143,7 +150,7 @@ fun LightingPanel(
             debounceMs = debounceMs,
             validator = { v ->
                 val c = v as? KbLightingConfig ?: return@submit "Invalid lighting config"
-                if (c.brightness !in 0..10 || c.speed !in 0..10 || c.direction !in 0..1) {
+                if (c.brightness !in 0..5 || c.speed !in 0..5 || c.direction !in 0..3) {
                     "Lighting parameter out of range"
                 } else {
                     null
@@ -173,6 +180,13 @@ fun LightingPanel(
                 title = s.lightPerKeyTitle,
                 subtitle = s.lightPerKeySubtitle(perKeyColors.size),
                 headerRight = {
+                    if (selectedKeys.isNotEmpty()) {
+                        SecondaryActionButton(
+                            text = s.lightClearSelected,
+                            enabled = !isBusy && selectedKeys.any { perKeyColors.containsKey(it) },
+                            onClick = { onUpdatePerKeyColors(perKeyColors - selectedKeys) }
+                        )
+                    }
                     SecondaryActionButton(
                         text = s.lightClearAll,
                         icon = Icons.Default.DeleteOutline,
@@ -233,113 +247,173 @@ fun LightingPanel(
                     selected = selectedMode,
                     onSelect = { mode ->
                         selectedMode = mode
-                        val nextColorful = mode.mode in listOf(6, 8, 11, 12, 13)
+                        val modeHasDirUD = (mode.caps and 0x08) != 0
+                        val modeHasDirLR = (mode.caps and 0x04) != 0
+                        val nextDir = when {
+                            modeHasDirUD && direction !in 2..3 -> 2
+                            modeHasDirLR && direction !in 0..1 -> 0
+                            else -> direction
+                        }
+                        direction = nextDir
+                        val nextColorful = if ((mode.caps and 0x10) != 0) {
+                            mode.mode in listOf(11, 12, 13)
+                        } else {
+                            false
+                        }
                         colorful = nextColorful
-                        submitLighting(0L, mode = mode, isColorful = nextColorful)
+                        submitLighting(0L, mode = mode, isColorful = nextColorful, dir = nextDir)
                     },
                     minWidth = 190.dp
                 )
 
-                StudioSlider(
-                    label = s.lightBrightnessLabel,
-                    valueText = "$brightness / 10",
-                    value = brightness.toFloat(),
-                    onValueChange = {
-                        val v = it.roundToInt().coerceIn(0, 10)
-                        brightness = v
-                        submitLighting(180L, bright = v)
-                    },
-                    valueRange = 0f..10f,
-                    steps = 9,
-                    enabled = supportsBrightness
-                )
-
-                StudioSlider(
-                    label = s.lightSpeedLabel,
-                    valueText = "$speed / 10",
-                    value = speed.toFloat(),
-                    onValueChange = {
-                        val v = it.roundToInt().coerceIn(0, 10)
-                        speed = v
-                        submitLighting(180L, spd = v)
-                    },
-                    valueRange = 0f..10f,
-                    steps = 9,
-                    enabled = supportsSpeed
-                )
-
-                SettingRow(label = s.lightDirectionLabel, description = s.lightDirectionDesc) {
-                    SegmentedControl(
-                        options = listOf(0 to s.lightDirLeftToRight, 1 to s.lightDirRightToLeft),
-                        selected = direction,
-                        onSelect = {
-                            direction = it
-                            submitLighting(0L, dir = it)
+                if (supportsBrightness) {
+                    StudioSlider(
+                        label = s.lightBrightnessLabel,
+                        valueText = "$brightness / 5",
+                        value = brightness.toFloat(),
+                        onValueChange = {
+                            val v = it.roundToInt().coerceIn(0, 5)
+                            brightness = v
+                            submitLighting(180L, bright = v)
                         },
-                        enabled = supportsSpeed
+                        valueRange = 0f..5f,
+                        steps = 4
                     )
                 }
 
-                HorizontalDivider(color = StudioColors.Border)
+                if (supportsSpeed) {
+                    StudioSlider(
+                        label = s.lightSpeedLabel,
+                        valueText = "$speed / 5",
+                        value = speed.toFloat(),
+                        onValueChange = {
+                            val v = it.roundToInt().coerceIn(0, 5)
+                            speed = v
+                            submitLighting(180L, spd = v)
+                        },
+                        valueRange = 0f..5f,
+                        steps = 4
+                    )
+                }
 
-                StudioToggle(
-                    label = s.lightRainbowLabel,
-                    description = s.lightRainbowDesc,
-                    checked = colorful,
-                    onCheckedChange = {
-                        colorful = it
-                        submitLighting(0L, isColorful = it)
-                    },
-                    enabled = selectedMode.mode != 0
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = s.lightActiveSwatchLabel,
-                            fontSize = 12.sp,
-                            color = StudioColors.TextSecondary
-                        )
-                        Text(
-                            text = "#%02X%02X%02X".format(
-                                primaryColor.first.coerceIn(0, 255),
-                                primaryColor.second.coerceIn(0, 255),
-                                primaryColor.third.coerceIn(0, 255)
-                            ),
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = StudioColors.TextPrimary
+                if (supportsDirLR || supportsDirUD) {
+                    val dirOptions = buildList {
+                        if (supportsDirLR) {
+                            add(0 to s.lightDirLeftToRight)
+                            add(1 to s.lightDirRightToLeft)
+                        }
+                        if (supportsDirUD) {
+                            add(2 to s.lightDirUp)
+                            add(3 to s.lightDirDown)
+                        }
+                    }
+                    SettingRow(label = s.lightDirectionLabel, description = s.lightDirectionDesc) {
+                        SegmentedControl(
+                            options = dirOptions,
+                            selected = direction,
+                            onSelect = {
+                                direction = it
+                                submitLighting(0L, dir = it)
+                            }
                         )
                     }
+                }
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        LIGHTING_SWATCHES.forEach { c ->
-                            val isChosen = primaryColor == c
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(c.first, c.second, c.third))
-                                    .border(
-                                        width = if (isChosen) 2.5.dp else 1.dp,
-                                        color = if (isChosen) Color.White else StudioColors.BorderLight,
-                                        shape = CircleShape
-                                    )
-                                    .clickable {
-                                        onSelectPrimaryColor(c)
-                                        val nextColorful = if (supportsColor) false else colorful
-                                        if (supportsColor) colorful = false
-                                        submitLighting(0L, color = c, isColorful = nextColorful)
-                                    }
+                if (supportsColorful) {
+                    HorizontalDivider(color = StudioColors.Border)
+                    StudioToggle(
+                        label = s.lightRainbowLabel,
+                        description = s.lightRainbowDesc,
+                        checked = colorful,
+                        onCheckedChange = {
+                            colorful = it
+                            submitLighting(0L, isColorful = it)
+                        }
+                    )
+                }
+
+                if (supportsColor && !colorful || paintTool != PaintTool.SELECT) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = s.lightActiveSwatchLabel,
+                                fontSize = 12.sp,
+                                color = StudioColors.TextSecondary
+                            )
+                            Text(
+                                text = "#%02X%02X%02X".format(
+                                    primaryColor.first.coerceIn(0, 255),
+                                    primaryColor.second.coerceIn(0, 255),
+                                    primaryColor.third.coerceIn(0, 255)
+                                ),
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = StudioColors.TextPrimary
                             )
                         }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            LIGHTING_SWATCHES.forEach { c ->
+                                val isChosen = primaryColor == c
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(c.first, c.second, c.third))
+                                        .border(
+                                            width = if (isChosen) 2.5.dp else 1.dp,
+                                            color = if (isChosen) Color.White else StudioColors.BorderLight,
+                                            shape = CircleShape
+                                        )
+                                        .clickable {
+                                            onSelectPrimaryColor(c)
+                                            if (supportsColor && !colorful) {
+                                                submitLighting(0L, color = c)
+                                            }
+                                        }
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = s.lightCustomRgbLabel,
+                            fontSize = 11.sp,
+                            color = StudioColors.TextMuted
+                        )
+                        val updateCustomRgb = { nextColor: Triple<Int, Int, Int> ->
+                            onSelectPrimaryColor(nextColor)
+                            if (supportsColor && !colorful) {
+                                submitLighting(180L, color = nextColor)
+                            }
+                        }
+                        StudioSlider(
+                            label = "R",
+                            valueText = "${primaryColor.first}",
+                            value = primaryColor.first.toFloat(),
+                            onValueChange = { updateCustomRgb(primaryColor.copy(first = it.roundToInt().coerceIn(0, 255))) },
+                            valueRange = 0f..255f
+                        )
+                        StudioSlider(
+                            label = "G",
+                            valueText = "${primaryColor.second}",
+                            value = primaryColor.second.toFloat(),
+                            onValueChange = { updateCustomRgb(primaryColor.copy(second = it.roundToInt().coerceIn(0, 255))) },
+                            valueRange = 0f..255f
+                        )
+                        StudioSlider(
+                            label = "B",
+                            valueText = "${primaryColor.third}",
+                            value = primaryColor.third.toFloat(),
+                            onValueChange = { updateCustomRgb(primaryColor.copy(third = it.roundToInt().coerceIn(0, 255))) },
+                            valueRange = 0f..255f
+                        )
                     }
                 }
             }

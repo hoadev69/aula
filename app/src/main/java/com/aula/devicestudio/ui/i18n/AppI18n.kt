@@ -265,6 +265,7 @@ class AppStrings {
     lateinit var lightPerKeyTitle: String
     lateinit var lightPerKeySubtitle: (Int) -> String
     lateinit var lightClearAll: String
+    lateinit var lightClearSelected: String
     lateinit var lightApplyPerKey: String
     lateinit var lightPaintToolLabel: String
     lateinit var lightPaintToolDesc: String
@@ -277,9 +278,12 @@ class AppStrings {
     lateinit var lightDirectionDesc: String
     lateinit var lightDirLeftToRight: String
     lateinit var lightDirRightToLeft: String
+    lateinit var lightDirUp: String
+    lateinit var lightDirDown: String
     lateinit var lightRainbowLabel: String
     lateinit var lightRainbowDesc: String
     lateinit var lightActiveSwatchLabel: String
+    lateinit var lightCustomRgbLabel: String
     lateinit var lightApplyEffectBtn: String
     lateinit var lightSideBarTitle: String
     lateinit var lightSideBarSubtitle: String
@@ -783,6 +787,7 @@ val EnStrings = AppStrings().apply {
     lightPerKeyTitle = "Per-Key RGB Lighting"
     lightPerKeySubtitle = { n -> "$n / 80 keys painted in custom buffer" }
     lightClearAll = "Clear All"
+    lightClearSelected = "Clear Selected"
     lightApplyPerKey = "Apply Per-Key RGB"
     lightPaintToolLabel = "Canvas Paint Tool"
     lightPaintToolDesc = "Use Brush or Fill All to paint keys directly on the keyboard preview above"
@@ -795,9 +800,12 @@ val EnStrings = AppStrings().apply {
     lightDirectionDesc = "Wave / sweep travel direction"
     lightDirLeftToRight = "Left → Right"
     lightDirRightToLeft = "Right → Left"
+    lightDirUp = "Up"
+    lightDirDown = "Down"
     lightRainbowLabel = "Rainbow Multicolor"
     lightRainbowDesc = "Override static RGB color with spectrum cycling"
     lightActiveSwatchLabel = "Active Color Swatch"
+    lightCustomRgbLabel = "Custom RGB"
     lightApplyEffectBtn = "Apply Effect to Keyboard"
     lightSideBarTitle = "Side Light Bar"
     lightSideBarSubtitle = "Independent chassis accent bar mode"
@@ -1208,6 +1216,7 @@ val ViStrings = AppStrings().apply {
     lightPerKeyTitle = "Đèn RGB từng phím"
     lightPerKeySubtitle = { n -> "Đã tô màu $n / 80 phím trong bộ đệm tùy chỉnh" }
     lightClearAll = "Xóa tất cả"
+    lightClearSelected = "Xóa phím chọn"
     lightApplyPerKey = "Ghi RGB từng phím"
     lightPaintToolLabel = "Công cụ tô phím"
     lightPaintToolDesc = "Chọn Cọ tô hoặc Tô tất cả rồi nhấp/kéo trực tiếp trên sơ đồ bàn phím phía trên"
@@ -1220,9 +1229,12 @@ val ViStrings = AppStrings().apply {
     lightDirectionDesc = "Chiều quét sóng ánh sáng"
     lightDirLeftToRight = "Trái → Phải"
     lightDirRightToLeft = "Phải → Trái"
+    lightDirUp = "Lên trên"
+    lightDirDown = "Xuống dưới"
     lightRainbowLabel = "Dải màu cầu vồng"
     lightRainbowDesc = "Chuyển đổi quang phổ đa sắc thay cho màu đơn tĩnh"
     lightActiveSwatchLabel = "Màu đang chọn"
+    lightCustomRgbLabel = "Tùy chỉnh RGB"
     lightApplyEffectBtn = "Áp dụng hiệu ứng xuống bàn phím"
     lightSideBarTitle = "Thanh LED viền cạnh"
     lightSideBarSubtitle = "Chế độ đèn trang trí hai bên khung phím"

@@ -462,6 +462,7 @@ fun KeyboardView(
                         DropdownMenuItem(
                             text = { Text(I18n.S.kbCtxClearKey) },
                             onClick = {
+                                onKeyRightClick?.invoke(targetKey.code)
                                 contextMenuKey = null
                             }
                         )
