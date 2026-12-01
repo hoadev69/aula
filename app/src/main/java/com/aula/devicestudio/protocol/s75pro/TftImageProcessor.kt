@@ -9,6 +9,7 @@ import android.graphics.Movie
 import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
+import android.provider.OpenableColumns
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -16,6 +17,13 @@ import kotlin.math.roundToInt
 data class DecodedTftFrame(
     val bitmap: Bitmap,
     val delayMs: Int
+)
+
+data class DecodedTftMedia(
+    val fileName: String,
+    val sourceWidth: Int,
+    val sourceHeight: Int,
+    val frames: List<DecodedTftFrame>
 )
 
 /**
@@ -40,6 +48,19 @@ fun computeTftScaledRect(
     val left = (dstWidth - dw) * 0.5f
     val top = (dstHeight - dh) * 0.5f
     return RectF(left, top, left + dw, top + dh)
+}
+
+fun computeSampleSize(srcWidth: Int, srcHeight: Int, maxTargetW: Int = 540, maxTargetH: Int = 960): Int {
+    var sampleSize = 1
+    while ((srcWidth / (sampleSize * 2)) >= maxTargetW && (srcHeight / (sampleSize * 2)) >= maxTargetH) {
+        sampleSize *= 2
+    }
+    if ((srcWidth / sampleSize) > 2160 || (srcHeight / sampleSize) > 2160) {
+        while ((srcWidth / sampleSize) > 2160 || (srcHeight / sampleSize) > 2160) {
+            sampleSize *= 2
+        }
+    }
+    return sampleSize.coerceAtLeast(1)
 }
 
 fun argbPixelsToRgbaBytes(argb: IntArray): ByteArray {
@@ -84,19 +105,40 @@ fun bitmapToScreenFrame(
     return S75ProProfile.ScreenFrame(pixelsRgb565 = rgb565, delayMs = delayMs.coerceIn(30, 500))
 }
 
-@Suppress("DEPRECATION")
-fun decodeTftMediaUri(context: Context, uri: Uri): List<DecodedTftFrame> {
-    val resolver = context.contentResolver
-    val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-        ?: throw IllegalArgumentException("Cannot open selected image")
-    if (rawBytes.isEmpty()) throw IllegalArgumentException("Selected file is empty")
+private fun resolveUriDisplayName(context: Context, uri: Uri): String {
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) {
+                    val name = cursor.getString(idx)
+                    if (!name.isNullOrBlank()) return name
+                }
+            }
+        }
+    }
+    return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "image"
+}
 
-    // Check animated GIF first using Movie
-    val isGif = rawBytes.size >= 6 &&
-        rawBytes[0] == 'G'.code.toByte() &&
-        rawBytes[1] == 'I'.code.toByte() &&
-        rawBytes[2] == 'F'.code.toByte()
+@Suppress("DEPRECATION")
+fun decodeTftMediaUri(context: Context, uri: Uri): DecodedTftMedia {
+    val resolver = context.contentResolver
+    val fileName = resolveUriDisplayName(context, uri)
+
+    // Peek 6-byte header first without loading huge files into RAM
+    val header = ByteArray(6)
+    val headerLen = resolver.openInputStream(uri)?.use { it.read(header) }
+        ?: throw IllegalArgumentException("Cannot open selected image")
+    if (headerLen <= 0) throw IllegalArgumentException("Selected file is empty")
+
+    val isGif = headerLen >= 6 &&
+        header[0] == 'G'.code.toByte() &&
+        header[1] == 'I'.code.toByte() &&
+        header[2] == 'F'.code.toByte()
+
     if (isGif) {
+        val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw IllegalArgumentException("Cannot read GIF stream")
         val movie = Movie.decodeByteArray(rawBytes, 0, rawBytes.size)
         if (movie != null && movie.duration() > 0 && movie.width() > 0 && movie.height() > 0) {
             val totalMs = movie.duration()
@@ -115,7 +157,7 @@ fun decodeTftMediaUri(context: Context, uri: Uri): List<DecodedTftFrame> {
                     maxFrames = S75ProProfile.Screen.MAX_FRAMES,
                     minDelayMs = S75ProProfile.Screen.MIN_FRAME_DELAY_MS
                 )
-                return fitted.map { f ->
+                val frames = fitted.map { f ->
                     val bmp = Bitmap.createBitmap(movie.width(), movie.height(), Bitmap.Config.ARGB_8888)
                     val canvas = Canvas(bmp)
                     canvas.drawColor(Color.BLACK)
@@ -123,25 +165,23 @@ fun decodeTftMediaUri(context: Context, uri: Uri): List<DecodedTftFrame> {
                     movie.draw(canvas, 0f, 0f)
                     DecodedTftFrame(bmp, f.delayMs.coerceIn(30, 500))
                 }
+                return DecodedTftMedia(fileName, movie.width(), movie.height(), frames)
             }
         }
     }
 
-    // Static image with safe OOM-preventing inSampleSize
+    // Stream bounds first, then decode downsampled static bitmap to prevent OOM on large photos
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        ?: throw IllegalArgumentException("Cannot read image bounds")
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
         throw IllegalArgumentException("Unsupported or corrupted image")
     }
-    var sampleSize = 1
-    while ((bounds.outWidth / sampleSize) > 1080 || (bounds.outHeight / sampleSize) > 1920) {
-        sampleSize *= 2
-    }
     val opts = BitmapFactory.Options().apply {
-        inSampleSize = sampleSize
+        inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight)
         inPreferredConfig = Bitmap.Config.ARGB_8888
     }
-    val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, opts)
+    val bmp = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
         ?: throw IllegalArgumentException("Failed to decode image")
-    return listOf(DecodedTftFrame(bmp, 100))
+    return DecodedTftMedia(fileName, bounds.outWidth, bounds.outHeight, listOf(DecodedTftFrame(bmp, 100)))
 }

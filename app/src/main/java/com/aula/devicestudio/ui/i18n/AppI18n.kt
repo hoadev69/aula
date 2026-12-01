@@ -367,6 +367,9 @@ class AppStrings {
     lateinit var screenUploadCardSubtitle: String
     lateinit var screenUploadTestBtn: String
     lateinit var screenUploadSelectedBtn: String
+    lateinit var screenRechooseMediaBtn: String
+    lateinit var screenSourceSizeFmt: (Int, Int) -> String
+    lateinit var screenDecodingMedia: String
     lateinit var screenCancelUploadBtn: String
     lateinit var screenPreviewDraftBadge: String
     lateinit var screenPreviewUploadedBadge: (Int) -> String
@@ -897,6 +900,9 @@ val EnStrings = AppStrings().apply {
     screenUploadCardSubtitle = "Max 141 frames · 4096-byte USB Interrupt chunks · Min 30ms frame delay"
     screenUploadTestBtn = "Upload RGB565 Test Frame"
     screenUploadSelectedBtn = "Upload to TFT Screen"
+    screenRechooseMediaBtn = "Choose Another"
+    screenSourceSizeFmt = { w, h -> "Source: $w × $h → Target: 135 × 240" }
+    screenDecodingMedia = "Decoding image / GIF…"
     screenCancelUploadBtn = "Cancel Upload"
     screenPreviewDraftBadge = "Local Preview (Not Uploaded)"
     screenPreviewUploadedBadge = { slot -> "Sent to Slot $slot (Unconfirmed)" }
@@ -1336,6 +1342,9 @@ val ViStrings = AppStrings().apply {
     screenUploadCardSubtitle = "Tối đa 141 khung hình · Gói USB Interrupt 4096B · Độ trễ tối thiểu 30ms"
     screenUploadTestBtn = "Tải khung màu RGB565 mẫu"
     screenUploadSelectedBtn = "Tải ảnh lên màn hình TFT"
+    screenRechooseMediaBtn = "Chọn lại"
+    screenSourceSizeFmt = { w, h -> "Ảnh gốc: $w × $h → Đích TFT: 135 × 240" }
+    screenDecodingMedia = "Đang giải mã ảnh / GIF…"
     screenCancelUploadBtn = "Hủy truyền"
     screenPreviewDraftBadge = "Xem trước cục bộ (Chưa gửi)"
     screenPreviewUploadedBadge = { slot -> "Đã gửi Ô nhớ $slot (Chưa xác nhận)" }

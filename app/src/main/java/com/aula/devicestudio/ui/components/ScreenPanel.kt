@@ -50,8 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aula.devicestudio.protocol.DeviceDriver
 import com.aula.devicestudio.protocol.LinkRole
-import com.aula.devicestudio.protocol.LiveApplyStatus
-import com.aula.devicestudio.protocol.s75pro.DecodedTftFrame
+import com.aula.devicestudio.protocol.s75pro.DecodedTftMedia
 import com.aula.devicestudio.protocol.s75pro.S75ProDriver
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
 import com.aula.devicestudio.protocol.s75pro.bitmapToScreenFrame
@@ -90,12 +89,14 @@ fun ScreenPanel(
 
     var activeSlot by remember { mutableStateOf(1) }
     var fitMode by remember { mutableStateOf(0) } // 0 = Cover, 1 = Fit
-    var decodedFrames by remember { mutableStateOf<List<DecodedTftFrame>>(emptyList()) }
+    var selectedMedia by remember { mutableStateOf<DecodedTftMedia?>(null) }
     var selectedFrameLimit by remember { mutableStateOf(S75ProProfile.Screen.MAX_FRAMES) }
     var previewFrameIdx by remember { mutableStateOf(0) }
     var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var uploadedSlot by remember { mutableStateOf<Int?>(null) }
+    var isDecoding by remember { mutableStateOf(false) }
     var mediaError by remember { mutableStateOf<String?>(null) }
+    var uploadError by remember { mutableStateOf<String?>(null) }
 
     var uploadProgress by remember { mutableFloatStateOf(0f) }
     var isUploading by remember { mutableStateOf(false) }
@@ -103,6 +104,7 @@ fun ScreenPanel(
     var uploadJob by remember { mutableStateOf<Job?>(null) }
     var uploadStatusText by remember { mutableStateOf<String?>(null) }
 
+    val decodedFrames = selectedMedia?.frames.orEmpty()
     val activeFrames = remember(decodedFrames, selectedFrameLimit) {
         if (decodedFrames.isEmpty()) emptyList()
         else decodedFrames.take(selectedFrameLimit.coerceIn(1, decodedFrames.size))
@@ -145,17 +147,20 @@ fun ScreenPanel(
     }
 
     val pickMediaLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         mediaError = null
+        uploadError = null
+        isDecoding = true
         scope.launch {
             val decoded = withContext(Dispatchers.IO) {
                 runCatching { decodeTftMediaUri(context, uri) }
             }
-            decoded.onSuccess { frames ->
-                decodedFrames = frames
-                selectedFrameLimit = frames.size.coerceAtMost(S75ProProfile.Screen.MAX_FRAMES)
+            isDecoding = false
+            decoded.onSuccess { media ->
+                selectedMedia = media
+                selectedFrameLimit = media.frames.size.coerceAtMost(S75ProProfile.Screen.MAX_FRAMES)
                 uploadedSlot = null
                 previewFrameIdx = 0
             }.onFailure { err ->
@@ -241,13 +246,29 @@ fun ScreenPanel(
                     }
                 }
 
-                if (activeFrames.isNotEmpty()) {
-                    Text(
-                        text = s.screenFramesInfoFmt(activeFrames.size),
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = StudioColors.TextSecondary
-                    )
+                selectedMedia?.let { media ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = media.fileName,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = StudioColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = s.screenSourceSizeFmt(media.sourceWidth, media.sourceHeight),
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = StudioColors.TextMuted
+                        )
+                        Text(
+                            text = s.screenFramesInfoFmt(activeFrames.size),
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = StudioColors.TextSecondary
+                        )
+                    }
                 }
 
                 SettingRow(label = s.screenTargetSlotLabel) {
@@ -275,28 +296,6 @@ fun ScreenPanel(
                 }
 
                 HorizontalDivider(color = StudioColors.Border)
-
-                // Screen brightness is not supported by aula04 protocol; kept disabled & honest.
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(
-                            text = s.screenBrightnessLabel,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = StudioColors.TextMuted
-                        )
-                        Text(
-                            text = s.screenBrightnessUnsupported,
-                            fontSize = 11.sp,
-                            color = StudioColors.TextMuted
-                        )
-                    }
-                    LiveApplyStatusBadge(LiveApplyStatus.UNSUPPORTED)
-                }
 
                 PrimaryActionButton(
                     text = s.screenSyncClockBtn,
@@ -344,7 +343,19 @@ fun ScreenPanel(
                     )
                 }
 
+                if (isDecoding) {
+                    LinearProgressIndicator(
+                        color = StudioColors.Primary,
+                        trackColor = StudioColors.BorderLight,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(text = s.screenDecodingMedia, fontSize = 12.sp, color = StudioColors.TextSecondary)
+                }
+
                 mediaError?.let { err ->
+                    Text(text = err, fontSize = 12.sp, color = StudioColors.AccentRed)
+                }
+                uploadError?.let { err ->
                     Text(text = err, fontSize = 12.sp, color = StudioColors.AccentRed)
                 }
 
@@ -363,11 +374,12 @@ fun ScreenPanel(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val hasCustomMedia = activeFrames.isNotEmpty()
                     SecondaryActionButton(
-                        text = s.screenChooseMediaBtn,
+                        text = if (hasCustomMedia) s.screenRechooseMediaBtn else s.screenChooseMediaBtn,
                         icon = Icons.Default.Image,
-                        enabled = !isUploading && !isBusy,
-                        onClick = { pickMediaLauncher.launch("image/*") },
+                        enabled = !isUploading && !isDecoding && !isBusy,
+                        onClick = { pickMediaLauncher.launch(arrayOf("image/*")) },
                         modifier = Modifier.weight(1f)
                     )
 
@@ -379,11 +391,10 @@ fun ScreenPanel(
                             modifier = Modifier.weight(1f)
                         )
                     } else {
-                        val hasCustomMedia = activeFrames.isNotEmpty()
                         PrimaryActionButton(
                             text = if (hasCustomMedia) s.screenUploadSelectedBtn else s.screenUploadTestBtn,
                             icon = Icons.Default.Upload,
-                            enabled = isOnline && !isBusy && linkRole == LinkRole.USB,
+                            enabled = isOnline && !isBusy && !isDecoding && linkRole == LinkRole.USB,
                             onClick = {
                                 val s75 = driver as? S75ProDriver ?: return@PrimaryActionButton
                                 val targetSlot = activeSlot
@@ -391,6 +402,7 @@ fun ScreenPanel(
                                 val framesToEncode = activeFrames
                                 isUploading = true
                                 uploadCancelled = false
+                                uploadError = null
                                 uploadProgress = 0f
                                 uploadStatusText = s.screenPreparingFrame
                                 val fmtProgress = s.screenUploadingProgressFmt
@@ -421,9 +433,11 @@ fun ScreenPanel(
                                             uploadedSlot = targetSlot
                                             usbHostManager.log(LogLevel.INFO, "TFT screen uploaded to Slot $targetSlot")
                                         } else {
+                                            uploadError = s.toastErrorFmt("TFT upload aborted or disconnected")
                                             usbHostManager.log(LogLevel.WARN, "TFT screen upload aborted or disconnected")
                                         }
                                     } catch (e: Exception) {
+                                        uploadError = s.toastErrorFmt(e.message ?: "")
                                         usbHostManager.log(LogLevel.ERROR, "TFT upload error: ${e.message}")
                                     } finally {
                                         isUploading = false
