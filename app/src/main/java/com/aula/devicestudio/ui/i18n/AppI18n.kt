@@ -266,6 +266,8 @@ class AppStrings {
     lateinit var lightPerKeySubtitle: (Int) -> String
     lateinit var lightClearAll: String
     lateinit var lightClearSelected: String
+    lateinit var lightSelectAll: String
+    lateinit var lightFillAll: String
     lateinit var lightApplyPerKey: String
     lateinit var lightPaintToolLabel: String
     lateinit var lightPaintToolDesc: String
@@ -788,6 +790,8 @@ val EnStrings = AppStrings().apply {
     lightPerKeySubtitle = { n -> "$n / 80 keys painted in custom buffer" }
     lightClearAll = "Clear All"
     lightClearSelected = "Clear Selected"
+    lightSelectAll = "Select All"
+    lightFillAll = "Fill All"
     lightApplyPerKey = "Apply Per-Key RGB"
     lightPaintToolLabel = "Canvas Paint Tool"
     lightPaintToolDesc = "Use Brush or Fill All to paint keys directly on the keyboard preview above"
@@ -1217,6 +1221,8 @@ val ViStrings = AppStrings().apply {
     lightPerKeySubtitle = { n -> "Đã tô màu $n / 80 phím trong bộ đệm tùy chỉnh" }
     lightClearAll = "Xóa tất cả"
     lightClearSelected = "Xóa phím chọn"
+    lightSelectAll = "Chọn tất cả"
+    lightFillAll = "Tô tất cả"
     lightApplyPerKey = "Ghi RGB từng phím"
     lightPaintToolLabel = "Công cụ tô phím"
     lightPaintToolDesc = "Chọn Cọ tô hoặc Tô tất cả rồi nhấp/kéo trực tiếp trên sơ đồ bàn phím phía trên"

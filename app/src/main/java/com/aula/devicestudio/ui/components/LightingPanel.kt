@@ -9,9 +9,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Save
@@ -78,6 +82,7 @@ fun LightingPanel(
     perKeyColors: Map<Int, Triple<Int, Int, Int>>,
     onUpdatePerKeyColors: (Map<Int, Triple<Int, Int, Int>>) -> Unit,
     selectedKeys: Set<Int>,
+    onSelectAllKeys: () -> Unit,
     onKeyClick: (Int, Boolean) -> Unit,
     onKeyPaint: (Int) -> Unit,
     onKeyRightClick: (Int) -> Unit,
@@ -105,6 +110,7 @@ fun LightingPanel(
     var brightness by remember { mutableStateOf(5) }
     var speed by remember { mutableStateOf(3) }
     var direction by remember { mutableStateOf(0) }
+    var showCustomRgb by remember { mutableStateOf(false) }
     var colorful by remember(selectedMode.mode) {
         mutableStateOf(selectedMode.mode in listOf(11, 12, 13))
     }
@@ -180,19 +186,6 @@ fun LightingPanel(
                 title = s.lightPerKeyTitle,
                 subtitle = s.lightPerKeySubtitle(perKeyColors.size),
                 headerRight = {
-                    if (selectedKeys.isNotEmpty()) {
-                        SecondaryActionButton(
-                            text = s.lightClearSelected,
-                            enabled = !isBusy && selectedKeys.any { perKeyColors.containsKey(it) },
-                            onClick = { onUpdatePerKeyColors(perKeyColors - selectedKeys) }
-                        )
-                    }
-                    SecondaryActionButton(
-                        text = s.lightClearAll,
-                        icon = Icons.Default.DeleteOutline,
-                        enabled = perKeyColors.isNotEmpty() && !isBusy,
-                        onClick = { onUpdatePerKeyColors(emptyMap()) }
-                    )
                     PrimaryActionButton(
                         text = s.lightApplyPerKey,
                         icon = Icons.Default.Save,
@@ -223,15 +216,144 @@ fun LightingPanel(
                     )
                 }
             ) {
-                SettingRow(
-                    label = s.lightPaintToolLabel,
-                    description = s.lightPaintToolDesc
+                // Single unified Per-Key toolbar
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val pointerTools = remember {
+                        listOf(PaintTool.SELECT, PaintTool.BRUSH, PaintTool.ERASER)
+                    }
                     SegmentedControl(
-                        options = PaintTool.entries.map { it to it.localizedLabel(s) },
-                        selected = paintTool,
+                        options = pointerTools.map { it to it.localizedLabel(s) },
+                        selected = if (paintTool in pointerTools) paintTool else PaintTool.SELECT,
                         onSelect = onSelectPaintTool
                     )
+                    SecondaryActionButton(
+                        text = s.lightSelectAll,
+                        onClick = onSelectAllKeys
+                    )
+                    SecondaryActionButton(
+                        text = s.lightFillAll,
+                        enabled = !isBusy,
+                        onClick = {
+                            onUpdatePerKeyColors(S75ProProfile.LAYOUT.associate { it.code to primaryColor })
+                        }
+                    )
+                    if (selectedKeys.isNotEmpty()) {
+                        SecondaryActionButton(
+                            text = s.lightClearSelected,
+                            enabled = !isBusy && selectedKeys.any { perKeyColors.containsKey(it) },
+                            onClick = { onUpdatePerKeyColors(perKeyColors - selectedKeys) }
+                        )
+                    }
+                    SecondaryActionButton(
+                        text = s.lightClearAll,
+                        icon = Icons.Default.DeleteOutline,
+                        enabled = perKeyColors.isNotEmpty() && !isBusy,
+                        onClick = { onUpdatePerKeyColors(emptyMap()) }
+                    )
+                }
+
+                HorizontalDivider(color = StudioColors.Border)
+
+                // Color Palette & Custom RGB Picker directly below toolbar
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(
+                                        Color(
+                                            primaryColor.first.coerceIn(0, 255),
+                                            primaryColor.second.coerceIn(0, 255),
+                                            primaryColor.third.coerceIn(0, 255)
+                                        )
+                                    )
+                                    .border(1.dp, StudioColors.BorderLight, RoundedCornerShape(5.dp))
+                            )
+                            Text(
+                                text = s.lightActiveSwatchLabel,
+                                fontSize = 12.sp,
+                                color = StudioColors.TextSecondary
+                            )
+                            Text(
+                                text = "#%02X%02X%02X".format(
+                                    primaryColor.first.coerceIn(0, 255),
+                                    primaryColor.second.coerceIn(0, 255),
+                                    primaryColor.third.coerceIn(0, 255)
+                                ),
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = StudioColors.TextPrimary
+                            )
+                        }
+                        SecondaryActionButton(
+                            text = s.lightCustomRgbLabel,
+                            onClick = { showCustomRgb = !showCustomRgb }
+                        )
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LIGHTING_SWATCHES.forEach { c ->
+                            val isChosen = primaryColor == c
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(c.first, c.second, c.third))
+                                    .border(
+                                        width = if (isChosen) 2.5.dp else 1.dp,
+                                        color = if (isChosen) Color.White else StudioColors.BorderLight,
+                                        shape = CircleShape
+                                    )
+                                    .clickable { onSelectPrimaryColor(c) }
+                            )
+                        }
+                    }
+
+                    if (showCustomRgb) {
+                        StudioSlider(
+                            label = "R",
+                            valueText = "${primaryColor.first}",
+                            value = primaryColor.first.toFloat(),
+                            onValueChange = {
+                                onSelectPrimaryColor(primaryColor.copy(first = it.roundToInt().coerceIn(0, 255)))
+                            },
+                            valueRange = 0f..255f
+                        )
+                        StudioSlider(
+                            label = "G",
+                            valueText = "${primaryColor.second}",
+                            value = primaryColor.second.toFloat(),
+                            onValueChange = {
+                                onSelectPrimaryColor(primaryColor.copy(second = it.roundToInt().coerceIn(0, 255)))
+                            },
+                            valueRange = 0f..255f
+                        )
+                        StudioSlider(
+                            label = "B",
+                            valueText = "${primaryColor.third}",
+                            value = primaryColor.third.toFloat(),
+                            onValueChange = {
+                                onSelectPrimaryColor(primaryColor.copy(third = it.roundToInt().coerceIn(0, 255)))
+                            },
+                            valueRange = 0f..255f
+                        )
+                    }
                 }
             }
         },
@@ -330,91 +452,6 @@ fun LightingPanel(
                             submitLighting(0L, isColorful = it)
                         }
                     )
-                }
-
-                if (supportsColor && !colorful || paintTool != PaintTool.SELECT) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = s.lightActiveSwatchLabel,
-                                fontSize = 12.sp,
-                                color = StudioColors.TextSecondary
-                            )
-                            Text(
-                                text = "#%02X%02X%02X".format(
-                                    primaryColor.first.coerceIn(0, 255),
-                                    primaryColor.second.coerceIn(0, 255),
-                                    primaryColor.third.coerceIn(0, 255)
-                                ),
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = StudioColors.TextPrimary
-                            )
-                        }
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            LIGHTING_SWATCHES.forEach { c ->
-                                val isChosen = primaryColor == c
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(c.first, c.second, c.third))
-                                        .border(
-                                            width = if (isChosen) 2.5.dp else 1.dp,
-                                            color = if (isChosen) Color.White else StudioColors.BorderLight,
-                                            shape = CircleShape
-                                        )
-                                        .clickable {
-                                            onSelectPrimaryColor(c)
-                                            if (supportsColor && !colorful) {
-                                                submitLighting(0L, color = c)
-                                            }
-                                        }
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = s.lightCustomRgbLabel,
-                            fontSize = 11.sp,
-                            color = StudioColors.TextMuted
-                        )
-                        val updateCustomRgb = { nextColor: Triple<Int, Int, Int> ->
-                            onSelectPrimaryColor(nextColor)
-                            if (supportsColor && !colorful) {
-                                submitLighting(180L, color = nextColor)
-                            }
-                        }
-                        StudioSlider(
-                            label = "R",
-                            valueText = "${primaryColor.first}",
-                            value = primaryColor.first.toFloat(),
-                            onValueChange = { updateCustomRgb(primaryColor.copy(first = it.roundToInt().coerceIn(0, 255))) },
-                            valueRange = 0f..255f
-                        )
-                        StudioSlider(
-                            label = "G",
-                            valueText = "${primaryColor.second}",
-                            value = primaryColor.second.toFloat(),
-                            onValueChange = { updateCustomRgb(primaryColor.copy(second = it.roundToInt().coerceIn(0, 255))) },
-                            valueRange = 0f..255f
-                        )
-                        StudioSlider(
-                            label = "B",
-                            valueText = "${primaryColor.third}",
-                            value = primaryColor.third.toFloat(),
-                            onValueChange = { updateCustomRgb(primaryColor.copy(third = it.roundToInt().coerceIn(0, 255))) },
-                            valueRange = 0f..255f
-                        )
-                    }
                 }
             }
 

@@ -569,6 +569,9 @@ private fun AulaDeviceStudioAppShell(
                                         },
                                         selectedKeys = selectedKeys,
                                         selectedKeycode = selectedKeycode,
+                                        onSelectAllKeys = {
+                                            selectedKeys = S75ProProfile.LAYOUT.map { it.code }.toSet()
+                                        },
                                         onKeyClick = { code, isMulti ->
                                             selectedKeycode = code
                                             selectedKeys = if (isMulti) {
