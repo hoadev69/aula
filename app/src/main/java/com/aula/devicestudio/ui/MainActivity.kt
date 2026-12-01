@@ -158,7 +158,7 @@ class MainActivity : ComponentActivity() {
             )
             usbHostManager.scanAndConnect(device)
         } else {
-            usbHostManager.refreshDeviceList()
+            usbHostManager.scanAndConnect() // auto-connect already-plugged supported devices
         }
     }
 }
@@ -359,7 +359,7 @@ private fun AulaDeviceStudioAppShell(
             Column(modifier = Modifier.fillMaxSize()) {
                 // 1. Desktop App Header
                 AppHeader(
-                    onRescanUsb = { usbHostManager.scanAndConnect() },
+                    onRescanUsb = { usbHostManager.scanAndConnect(userInitiated = true) },
                     onOpenHexConsole = { showHexConsoleDialog = true },
                     onOpenSettings = {
                         destination = if (destination == AppDestination.APP_SETTINGS) {
@@ -395,7 +395,7 @@ private fun AulaDeviceStudioAppShell(
                                 usbHostManager.connectToDevice(matchingUsb.device)
                             }
                         },
-                        onRescanUsb = { usbHostManager.scanAndConnect() }
+                        onRescanUsb = { usbHostManager.scanAndConnect(userInitiated = true) }
                     )
 
                     Box(
@@ -417,7 +417,7 @@ private fun AulaDeviceStudioAppShell(
                                     selectedDriver = drv
                                     destination = AppDestination.DEVICE
                                 },
-                                onRescanUsb = { usbHostManager.scanAndConnect() },
+                                onRescanUsb = { usbHostManager.scanAndConnect(userInitiated = true) },
                                 onConnectSpecificUsb = { dev -> usbHostManager.connectToDevice(dev) },
                                 onDisconnectUsb = { usbHostManager.disconnect() }
                             )

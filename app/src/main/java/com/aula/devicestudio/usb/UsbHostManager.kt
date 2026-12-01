@@ -68,6 +68,8 @@ data class UsbDeviceSummary(
 sealed class UsbConnectionState {
     data object Disconnected : UsbConnectionState()
     data class AwaitingPermission(val device: UsbDeviceSummary) : UsbConnectionState()
+    /** Permission denied or open/claim failed; never shown as connected. */
+    data class Failed(val device: UsbDeviceSummary?, val reason: String) : UsbConnectionState()
     data class Connected(
         val device: UsbDeviceSummary,
         val activeInterfaceIndex: Int,
@@ -156,6 +158,9 @@ class UsbHostManager(private val context: Context) {
     private var inEndpoint: UsbEndpoint? = null
     private var receiversRegistered = false
 
+    // Devices whose permission was denied; auto-connect will not re-prompt until the user acts (Rescan / click).
+    private val deniedDeviceIds = mutableSetOf<Int>()
+
     private val _connectionState = MutableStateFlow<UsbConnectionState>(UsbConnectionState.Disconnected)
     val connectionState: StateFlow<UsbConnectionState> = _connectionState.asStateFlow()
 
@@ -180,7 +185,10 @@ class UsbHostManager(private val context: Context) {
                         openAndClaimBestInterface(device)
                     } else {
                         log(LogLevel.WARN, "Người dùng từ chối quyền USB (${device?.deviceName ?: "unknown"})")
-                        _connectionState.value = UsbConnectionState.Disconnected
+                        device?.let { deniedDeviceIds.add(it.deviceId) }
+                        _connectionState.value = UsbConnectionState.Failed(
+                            device?.let { buildDeviceSummary(it) }, "USB permission denied"
+                        )
                     }
                 }
 
@@ -204,8 +212,13 @@ class UsbHostManager(private val context: Context) {
                         UsbDevice::class.java
                     )
                     log(LogLevel.WARN, "Thiết bị USB đã rút: ${device?.deviceName ?: "unknown"}")
+                    if (device != null) deniedDeviceIds.remove(device.deviceId)
+                    val awaiting = (_connectionState.value as? UsbConnectionState.AwaitingPermission)?.device?.device
                     if (device != null && activeDevice?.deviceId == device.deviceId) {
                         disconnect()
+                    } else if (device != null && awaiting?.deviceId == device.deviceId) {
+                        _connectionState.value = UsbConnectionState.Disconnected
+                        refreshDeviceList()
                     } else {
                         refreshDeviceList()
                     }
@@ -247,18 +260,18 @@ class UsbHostManager(private val context: Context) {
         return list
     }
 
-    fun scanAndConnect(preferredDevice: UsbDevice? = null) {
+    /**
+     * Auto-connect entry point (startup, hot-plug, Rescan). Connects only devices matched to an implemented driver.
+     * Safe against duplicate events: it never reopens the device that is already connected / awaiting permission,
+     * never replaces an active connection on its own, and never re-prompts a device whose permission was denied
+     * unless [userInitiated] is true.
+     */
+    fun scanAndConnect(preferredDevice: UsbDevice? = null, userInitiated: Boolean = false) {
         val summaries = refreshDeviceList()
-        if (summaries.isEmpty()) {
-            log(LogLevel.WARN, "Không phát hiện thiết bị USB OTG nào đang cắm.")
-            disconnect()
-            return
-        }
-
         summaries.forEach { dev ->
             val driverNote = dev.matchedDriver?.let {
                 " -> Khớp driver: ${it.profile.brand} ${it.profile.name} (${dev.linkRole.label})"
-            } ?: " -> Chưa có driver khớp (chế độ Raw HID)"
+            } ?: " -> Không có driver được hỗ trợ (bỏ qua)"
             log(
                 LogLevel.INFO,
                 "USB: ${dev.productName} (${dev.vidHex}:${dev.pidHex} / Dec ${dev.vendorId}:${dev.productId}), " +
@@ -266,21 +279,40 @@ class UsbHostManager(private val context: Context) {
             )
         }
 
-        val target = when {
-            preferredDevice != null ->
-                summaries.firstOrNull { it.device.deviceId == preferredDevice.deviceId } ?: summaries.first()
-            else ->
-                summaries.firstOrNull { it.matchedDriver != null }
-                    ?: summaries.firstOrNull { it.interfaces.any { iface -> iface.isLikelyConfigInterface } }
-                    ?: summaries.first()
+        val state = _connectionState.value
+        val busyId = when (state) {
+            is UsbConnectionState.Connected -> state.device.device.deviceId
+            is UsbConnectionState.AwaitingPermission -> state.device.device.deviceId
+            else -> null
         }
+        // Active device unplugged without a DETACHED event reaching us: drop the stale connection.
+        if (state is UsbConnectionState.Connected && summaries.none { it.device.deviceId == busyId }) {
+            disconnect()
+            return
+        }
+
+        val supported = summaries.filter { it.matchedDriver != null }
+        if (preferredDevice != null && supported.none { it.device.deviceId == preferredDevice.deviceId }) {
+            log(LogLevel.INFO, "Bỏ qua thiết bị chưa được hỗ trợ: ${formatVidPid(preferredDevice)}")
+            return
+        }
+        val target = supported.firstOrNull { preferredDevice == null || it.device.deviceId == preferredDevice.deviceId }
+        if (target == null) {
+            log(LogLevel.WARN, "Không có thiết bị được hỗ trợ nào đang cắm.")
+            return
+        }
+        if (busyId != null) return // already connected / waiting for permission; do not hijack or duplicate
+        if (userInitiated) deniedDeviceIds.remove(target.device.deviceId)
+        else if (target.device.deviceId in deniedDeviceIds) return
 
         connectToDevice(target.device)
     }
 
     fun connectToDevice(device: UsbDevice) {
+        deniedDeviceIds.remove(device.deviceId) // explicit user action may re-prompt
         val summary = buildDeviceSummary(device)
         if (!usbManager.hasPermission(device)) {
+            if ((_connectionState.value as? UsbConnectionState.AwaitingPermission)?.device?.device?.deviceId == device.deviceId) return
             log(
                 LogLevel.INFO,
                 "Đang xin quyền USB Host cho ${summary.productName} (${summary.vidHex}:${summary.pidHex})..."
@@ -299,7 +331,7 @@ class UsbHostManager(private val context: Context) {
             val conn = usbManager.openDevice(device)
             if (conn == null) {
                 log(LogLevel.ERROR, "Không thể mở UsbDeviceConnection cho ${summary.deviceName}")
-                _connectionState.value = UsbConnectionState.Disconnected
+                _connectionState.value = UsbConnectionState.Failed(summary, "Could not open USB device")
                 return
             }
             connection = conn
@@ -323,7 +355,10 @@ class UsbHostManager(private val context: Context) {
             }
         }
 
-        selectInterface(bestIdx)
+        if (!selectInterface(bestIdx)) {
+            synchronized(transferLock) { closeInternal() }
+            _connectionState.value = UsbConnectionState.Failed(summary, "Could not claim USB interface")
+        }
     }
 
     fun selectInterface(interfaceListIndex: Int): Boolean {

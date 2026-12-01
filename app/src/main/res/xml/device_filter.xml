@@ -1,2 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources />
+<resources>
+    <!-- Implemented drivers only (S75 Pro): 0C45:800A wired, 0C45:FEFE and 05AC:024F 2.4G dongles. -->
+    <usb-device vendor-id="3141" product-id="32778" />
+    <usb-device vendor-id="3141" product-id="65278" />
+    <usb-device vendor-id="1452" product-id="591" />
+</resources>
