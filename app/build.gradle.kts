@@ -16,9 +16,34 @@ android {
         versionName = "1.0.0"
     }
 
+    signingConfigs {
+        val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+            ?: (project.findProperty("ANDROID_KEYSTORE_PATH") as String?)
+        val keystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            ?: (project.findProperty("ANDROID_KEYSTORE_PASSWORD") as String?)
+        val keyAliasVal = System.getenv("ANDROID_KEY_ALIAS")
+            ?: (project.findProperty("ANDROID_KEY_ALIAS") as String?)
+        val keyPasswordVal = System.getenv("ANDROID_KEY_PASSWORD")
+            ?: (project.findProperty("ANDROID_KEY_PASSWORD") as String?)
+
+        if (!keystorePath.isNullOrBlank() &&
+            !keystorePassword.isNullOrBlank() &&
+            !keyAliasVal.isNullOrBlank() &&
+            !keyPasswordVal.isNullOrBlank()
+        ) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = keystorePassword
+                keyAlias = keyAliasVal
+                keyPassword = keyPasswordVal
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -42,6 +67,21 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+}
+
+gradle.taskGraph.whenReady {
+    val buildingRelease = allTasks.any {
+        it.project == project && (it.name.contains("Release") && !it.name.contains("Test"))
+    }
+    if (buildingRelease) {
+        val releaseSigning = android.signingConfigs.findByName("release")
+        if (releaseSigning == null || releaseSigning.storeFile?.exists() != true) {
+            throw GradleException(
+                "Release signing is not configured. Provide ANDROID_KEYSTORE_PATH (existing file), " +
+                    "ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD."
+            )
         }
     }
 }
