@@ -68,6 +68,8 @@ data class UsbDeviceSummary(
 sealed class UsbConnectionState {
     data object Disconnected : UsbConnectionState()
     data class AwaitingPermission(val device: UsbDeviceSummary) : UsbConnectionState()
+    /** Permission denied or open/claim failed; never shown as connected. */
+    data class Failed(val device: UsbDeviceSummary?, val reason: String) : UsbConnectionState()
     data class Connected(
         val device: UsbDeviceSummary,
         val activeInterfaceIndex: Int,
@@ -154,7 +156,38 @@ class UsbHostManager(private val context: Context) {
     private var claimedInterface: UsbInterface? = null
     private var outEndpoint: UsbEndpoint? = null
     private var inEndpoint: UsbEndpoint? = null
+
+    // Secondary HID interface dedicated to bulk/interrupt screen transfers (separate from MI_00)
+    private var secondaryInterface: UsbInterface? = null
+    private var secondaryOutEndpoint: UsbEndpoint? = null
+    private var secondaryInEndpoint: UsbEndpoint? = null
     private var receiversRegistered = false
+
+    data class SecondaryInterfaceHandle(
+        val interfaceIndex: Int,
+        val interfaceId: Int,
+        val outEndpointAddress: Int,
+        val inEndpointAddress: Int
+    )
+
+    sealed class SecondaryTransferResult {
+        data class Success(
+            val txBytes: Int,
+            val rxBytes: ByteArray,
+            val ackLatencyMs: Long
+        ) : SecondaryTransferResult()
+
+        data class Failure(
+            val reason: String,
+            val timedOut: Boolean = false,
+            val disconnected: Boolean = false
+        ) : SecondaryTransferResult()
+    }
+
+    // Devices whose permission was denied; auto-connect will not re-prompt until the user acts (Rescan / click).
+    private val deniedDeviceIds = mutableSetOf<Int>()
+    // Saved Dongle deviceId during a Dongle -> USB upgrade so failure/denial can restore Dongle.
+    private var fallbackDeviceId: Int? = null
 
     private val _connectionState = MutableStateFlow<UsbConnectionState>(UsbConnectionState.Disconnected)
     val connectionState: StateFlow<UsbConnectionState> = _connectionState.asStateFlow()
@@ -180,7 +213,12 @@ class UsbHostManager(private val context: Context) {
                         openAndClaimBestInterface(device)
                     } else {
                         log(LogLevel.WARN, "Người dùng từ chối quyền USB (${device?.deviceName ?: "unknown"})")
-                        _connectionState.value = UsbConnectionState.Disconnected
+                        device?.let { deniedDeviceIds.add(it.deviceId) }
+                        if (!restoreFallbackIfPresent()) {
+                            _connectionState.value = UsbConnectionState.Failed(
+                                device?.let { buildDeviceSummary(it) }, "USB permission denied"
+                            )
+                        }
                     }
                 }
 
@@ -204,8 +242,19 @@ class UsbHostManager(private val context: Context) {
                         UsbDevice::class.java
                     )
                     log(LogLevel.WARN, "Thiết bị USB đã rút: ${device?.deviceName ?: "unknown"}")
+                    if (device != null) {
+                        deniedDeviceIds.remove(device.deviceId)
+                        if (fallbackDeviceId == device.deviceId) fallbackDeviceId = null
+                    }
+                    val awaiting = (_connectionState.value as? UsbConnectionState.AwaitingPermission)?.device?.device
                     if (device != null && activeDevice?.deviceId == device.deviceId) {
                         disconnect()
+                        scanAndConnect()
+                    } else if (device != null && awaiting?.deviceId == device.deviceId) {
+                        if (!restoreFallbackIfPresent()) {
+                            _connectionState.value = UsbConnectionState.Disconnected
+                            refreshDeviceList()
+                        }
                     } else {
                         refreshDeviceList()
                     }
@@ -247,18 +296,18 @@ class UsbHostManager(private val context: Context) {
         return list
     }
 
-    fun scanAndConnect(preferredDevice: UsbDevice? = null) {
+    /**
+     * Auto-connect entry point (startup, hot-plug, Rescan). Connects only devices matched to an implemented driver.
+     * Safe against duplicate events: it never reopens the device that is already connected / awaiting permission,
+     * never replaces an active connection on its own, and never re-prompts a device whose permission was denied
+     * unless [userInitiated] is true.
+     */
+    fun scanAndConnect(preferredDevice: UsbDevice? = null, userInitiated: Boolean = false) {
         val summaries = refreshDeviceList()
-        if (summaries.isEmpty()) {
-            log(LogLevel.WARN, "Không phát hiện thiết bị USB OTG nào đang cắm.")
-            disconnect()
-            return
-        }
-
         summaries.forEach { dev ->
             val driverNote = dev.matchedDriver?.let {
                 " -> Khớp driver: ${it.profile.brand} ${it.profile.name} (${dev.linkRole.label})"
-            } ?: " -> Chưa có driver khớp (chế độ Raw HID)"
+            } ?: " -> Không có driver được hỗ trợ (bỏ qua)"
             log(
                 LogLevel.INFO,
                 "USB: ${dev.productName} (${dev.vidHex}:${dev.pidHex} / Dec ${dev.vendorId}:${dev.productId}), " +
@@ -266,21 +315,77 @@ class UsbHostManager(private val context: Context) {
             )
         }
 
-        val target = when {
-            preferredDevice != null ->
-                summaries.firstOrNull { it.device.deviceId == preferredDevice.deviceId } ?: summaries.first()
-            else ->
-                summaries.firstOrNull { it.matchedDriver != null }
-                    ?: summaries.firstOrNull { it.interfaces.any { iface -> iface.isLikelyConfigInterface } }
-                    ?: summaries.first()
+        val state = _connectionState.value
+        val activeConnected = (state as? UsbConnectionState.Connected)?.device?.toCandidate()
+        val activeAwaiting = (state as? UsbConnectionState.AwaitingPermission)?.device?.toCandidate()
+        val supported = summaries.filter { it.matchedDriver != null }
+
+        if (preferredDevice != null && supported.none { it.device.deviceId == preferredDevice.deviceId }) {
+            log(LogLevel.INFO, "Bỏ qua thiết bị chưa được hỗ trợ: ${formatVidPid(preferredDevice)}")
+            return
+        }
+        if (supported.isEmpty() && activeConnected == null) {
+            log(LogLevel.WARN, "Không có thiết bị được hỗ trợ nào đang cắm.")
+            return
         }
 
-        connectToDevice(target.device)
+        when (
+            val plan = planUsbScan(
+                activeConnected = activeConnected,
+                activeAwaiting = activeAwaiting,
+                candidates = summaries.map { it.toCandidate() },
+                preferredDeviceId = preferredDevice?.deviceId,
+                deniedDeviceIds = deniedDeviceIds,
+                userInitiated = userInitiated,
+            )
+        ) {
+            UsbScanPlan.None -> return
+            UsbScanPlan.DisconnectStale -> {
+                disconnect()
+                scanAndConnect(preferredDevice = preferredDevice, userInitiated = userInitiated)
+                return
+            }
+            is UsbScanPlan.Connect -> {
+                val target = supported.firstOrNull { it.device.deviceId == plan.targetDeviceId } ?: return
+                fallbackDeviceId = if (plan.isUpgradeFromDongle) {
+                    activeConnected?.deviceId
+                } else {
+                    null
+                }
+                if (plan.isUpgradeFromDongle) {
+                    log(
+                        LogLevel.INFO,
+                        "Phát hiện USB có dây (${formatVidPid(target.device)}), chuyển từ ${LinkRole.DONGLE.label} sang ${LinkRole.USB.label}."
+                    )
+                }
+                if (userInitiated) deniedDeviceIds.remove(target.device.deviceId)
+                connectToDevice(target.device)
+            }
+        }
+    }
+
+    private fun UsbDeviceSummary.toCandidate(): UsbCandidate =
+        UsbCandidate(
+            deviceId = device.deviceId,
+            driverId = matchedDriver?.profile?.id,
+            linkRole = linkRole,
+        )
+
+    private fun restoreFallbackIfPresent(): Boolean {
+        val id = fallbackDeviceId ?: return false
+        fallbackDeviceId = null
+        val device = usbManager.deviceList.values.firstOrNull { it.deviceId == id } ?: return false
+        if (!usbManager.hasPermission(device)) return false
+        log(LogLevel.INFO, "Khôi phục kết nối dự phòng: ${formatVidPid(device)}")
+        openAndClaimBestInterface(device)
+        return true
     }
 
     fun connectToDevice(device: UsbDevice) {
+        deniedDeviceIds.remove(device.deviceId) // explicit user action may re-prompt
         val summary = buildDeviceSummary(device)
         if (!usbManager.hasPermission(device)) {
+            if ((_connectionState.value as? UsbConnectionState.AwaitingPermission)?.device?.device?.deviceId == device.deviceId) return
             log(
                 LogLevel.INFO,
                 "Đang xin quyền USB Host cho ${summary.productName} (${summary.vidHex}:${summary.pidHex})..."
@@ -299,7 +404,9 @@ class UsbHostManager(private val context: Context) {
             val conn = usbManager.openDevice(device)
             if (conn == null) {
                 log(LogLevel.ERROR, "Không thể mở UsbDeviceConnection cho ${summary.deviceName}")
-                _connectionState.value = UsbConnectionState.Disconnected
+                if (!restoreFallbackIfPresent()) {
+                    _connectionState.value = UsbConnectionState.Failed(summary, "Could not open USB device")
+                }
                 return
             }
             connection = conn
@@ -323,7 +430,14 @@ class UsbHostManager(private val context: Context) {
             }
         }
 
-        selectInterface(bestIdx)
+        if (selectInterface(bestIdx)) {
+            fallbackDeviceId = null
+        } else {
+            synchronized(transferLock) { closeInternal() }
+            if (!restoreFallbackIfPresent()) {
+                _connectionState.value = UsbConnectionState.Failed(summary, "Could not claim USB interface")
+            }
+        }
     }
 
     fun selectInterface(interfaceListIndex: Int): Boolean {
@@ -385,6 +499,7 @@ class UsbHostManager(private val context: Context) {
     }
 
     private fun closeInternal() {
+        releaseSecondaryInterfaceInternal()
         val conn = connection
         val iface = claimedInterface
         if (conn != null && iface != null) runCatching { conn.releaseInterface(iface) }
@@ -394,6 +509,123 @@ class UsbHostManager(private val context: Context) {
         inEndpoint = null
         connection = null
         activeDevice = null
+    }
+
+    private fun releaseSecondaryInterfaceInternal() {
+        val conn = connection
+        val sec = secondaryInterface
+        if (conn != null && sec != null) runCatching { conn.releaseInterface(sec) }
+        secondaryInterface = null
+        secondaryOutEndpoint = null
+        secondaryInEndpoint = null
+    }
+
+    /**
+     * Claims a secondary HID interface (separate from main MI_00) that exposes both OUT and IN
+     * endpoints for 4096-byte TFT screen transfers, excluding Boot Keyboard/Mouse interfaces.
+     */
+    fun acquireSecondaryOutInInterface(): SecondaryInterfaceHandle? {
+        synchronized(transferLock) {
+            val conn = connection ?: return null
+            val device = activeDevice ?: return null
+            val mainIface = claimedInterface ?: return null
+            releaseSecondaryInterfaceInternal()
+
+            val candidates = mutableListOf<Triple<Int, UsbInterface, Pair<UsbEndpoint, UsbEndpoint>>>()
+            for (idx in 0 until device.interfaceCount) {
+                val iface = device.getInterface(idx)
+                if (iface.id == mainIface.id) continue
+                val isBootHid = iface.interfaceClass == UsbConstants.USB_CLASS_HID &&
+                    iface.interfaceSubclass == 1 &&
+                    (iface.interfaceProtocol == 1 || iface.interfaceProtocol == 2)
+                if (isBootHid) continue
+
+                val epOut = findEndpoint(iface, UsbConstants.USB_DIR_OUT) ?: continue
+                val epIn = findEndpoint(iface, UsbConstants.USB_DIR_IN) ?: continue
+                candidates.add(Triple(idx, iface, epOut to epIn))
+            }
+
+            if (candidates.isEmpty()) {
+                log(LogLevel.ERROR, "Không tìm thấy interface phụ (OUT+IN) tách biệt khỏi main #${mainIface.id}.")
+                return null
+            }
+
+            // Prefer vendor-specific or higher OUT maxPacketSize / later HID collection
+            val sorted = candidates.sortedWith(
+                compareByDescending<Triple<Int, UsbInterface, Pair<UsbEndpoint, UsbEndpoint>>> {
+                    it.second.interfaceClass == UsbConstants.USB_CLASS_VENDOR_SPEC
+                }.thenByDescending { it.third.first.maxPacketSize }
+                    .thenByDescending { it.first }
+            )
+
+            for ((idx, iface, eps) in sorted) {
+                val (epOut, epIn) = eps
+                if (conn.claimInterface(iface, true)) {
+                    secondaryInterface = iface
+                    secondaryOutEndpoint = epOut
+                    secondaryInEndpoint = epIn
+                    log(
+                        LogLevel.INFO,
+                        "Screen interface acquired: #$idx (id=${iface.id}, OUT=0x%02X, IN=0x%02X, mainId=${mainIface.id})"
+                            .format(epOut.address, epIn.address)
+                    )
+                    return SecondaryInterfaceHandle(idx, iface.id, epOut.address, epIn.address)
+                }
+            }
+
+            log(LogLevel.ERROR, "claimInterface thất bại trên toàn bộ ${sorted.size} screen candidate.")
+            return null
+        }
+    }
+
+    fun releaseSecondaryInterface() {
+        synchronized(transferLock) {
+            val hadSec = secondaryInterface != null
+            releaseSecondaryInterfaceInternal()
+            if (hadSec) log(LogLevel.INFO, "Screen interface released.")
+        }
+    }
+
+    /**
+     * Writes an exact 4096-byte screen chunk on the secondary interface OUT endpoint (no EP0 fallback)
+     * and waits for the IN ACK within [ackTimeoutMs] (mirrors aula04Driver.ts nextInput(300)).
+     */
+    fun transferSecondaryOutAndAck(
+        outData: ByteArray,
+        writeTimeoutMs: Int = 800,
+        ackTimeoutMs: Int = 300
+    ): SecondaryTransferResult {
+        synchronized(transferLock) {
+            val conn = connection ?: return SecondaryTransferResult.Failure("USB disconnected", disconnected = true)
+            if (secondaryInterface == null) {
+                return SecondaryTransferResult.Failure("Screen interface not claimed")
+            }
+            val epOut = secondaryOutEndpoint
+                ?: return SecondaryTransferResult.Failure("Screen OUT endpoint missing")
+            val epIn = secondaryInEndpoint
+                ?: return SecondaryTransferResult.Failure("Screen IN endpoint missing")
+
+            val sent = conn.bulkTransfer(epOut, outData, outData.size, writeTimeoutMs)
+            if (sent < 0) {
+                return SecondaryTransferResult.Failure("Screen OUT write failed (ret=$sent)")
+            }
+
+            val rxBuf = ByteArray(epIn.maxPacketSize.coerceAtLeast(64))
+            val t0 = System.nanoTime()
+            val rxLen = conn.bulkTransfer(epIn, rxBuf, rxBuf.size, ackTimeoutMs)
+            val latencyMs = (System.nanoTime() - t0) / 1_000_000L
+            if (rxLen < 0) {
+                return SecondaryTransferResult.Failure(
+                    reason = "Screen chunk ACK timeout (${ackTimeoutMs}ms)",
+                    timedOut = true
+                )
+            }
+            return SecondaryTransferResult.Success(
+                txBytes = sent,
+                rxBytes = rxBuf.copyOf(rxLen),
+                ackLatencyMs = latencyMs
+            )
+        }
     }
 
     fun sendFeatureReport(

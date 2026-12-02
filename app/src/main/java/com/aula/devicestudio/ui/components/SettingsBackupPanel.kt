@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,7 +24,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aula.devicestudio.backup.ConfigBackupManager
 import com.aula.devicestudio.protocol.DeviceDriver
+import com.aula.devicestudio.protocol.DeviceFeature
 import com.aula.devicestudio.protocol.LinkRole
+import com.aula.devicestudio.protocol.LiveApplyEngine
 import com.aula.devicestudio.protocol.s75pro.S75ProDriver
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
 import com.aula.devicestudio.ui.i18n.I18n
@@ -44,6 +47,7 @@ import java.io.File
 fun SettingsBackupPanel(
     backupManager: ConfigBackupManager,
     usbHostManager: UsbHostManager,
+    liveApplyEngine: LiveApplyEngine,
     scope: CoroutineScope,
     activeDriver: DeviceDriver,
     isOnline: Boolean,
@@ -64,8 +68,19 @@ fun SettingsBackupPanel(
     }
     var selectedBackupFile by remember(savedBackups) { mutableStateOf(savedBackups.firstOrNull()) }
 
+    val featureStates by liveApplyEngine.featureStates.collectAsState()
+    val settingsSyncState = featureStates[activeDriver.profile.id to DeviceFeature.KB_SETTINGS]
+        ?: liveApplyEngine.stateFor(activeDriver, DeviceFeature.KB_SETTINGS)
+
     fun updateSetting(key: String, value: Int) {
-        kbSettings = kbSettings + (key to value)
+        val next = kbSettings + (key to value)
+        kbSettings = next
+        liveApplyEngine.submit(
+            driver = activeDriver,
+            feature = DeviceFeature.KB_SETTINGS,
+            value = next,
+            debounceMs = 0L
+        )
     }
 
     ContentGrid(
@@ -75,6 +90,7 @@ fun SettingsBackupPanel(
             SettingsCard(
                 title = s.cfgBehaviorTitle,
                 subtitle = s.cfgBehaviorSubtitle,
+                headerRight = { LiveApplyStatusBadge(settingsSyncState.status) },
                 modifier = modifier
             ) {
                 StudioToggle(
@@ -132,29 +148,6 @@ fun SettingsBackupPanel(
                     ),
                     selected = kbSettings["response"] ?: 1,
                     onSelect = { updateSetting("response", it) }
-                )
-
-                PrimaryActionButton(
-                    text = s.cfgApplyBtn,
-                    icon = Icons.Default.Save,
-                    enabled = isOnline && !isBusy,
-                    onClick = {
-                        val s75 = activeDriver as? S75ProDriver ?: return@PrimaryActionButton
-                        onSetBusy(true)
-                        scope.launch {
-                            try {
-                                withContext(Dispatchers.IO) {
-                                    s75.applySettings(usbHostManager, linkRole, kbSettings)
-                                    usbHostManager.log(LogLevel.INFO, "Applied keyboard onboard settings: $kbSettings")
-                                }
-                            } catch (e: Exception) {
-                                usbHostManager.log(LogLevel.ERROR, "Settings write error: ${e.message}")
-                            } finally {
-                                onSetBusy(false)
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
                 )
             }
 

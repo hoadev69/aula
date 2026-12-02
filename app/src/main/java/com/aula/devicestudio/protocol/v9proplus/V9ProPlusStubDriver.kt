@@ -1,10 +1,13 @@
 package com.aula.devicestudio.protocol.v9proplus
 
 import com.aula.devicestudio.protocol.DeviceDriver
+import com.aula.devicestudio.protocol.DeviceFeature
 import com.aula.devicestudio.protocol.DeviceInfoResult
 import com.aula.devicestudio.protocol.DeviceKind
 import com.aula.devicestudio.protocol.DeviceProfile
 import com.aula.devicestudio.protocol.DriverPresetAction
+import com.aula.devicestudio.protocol.FeatureCapability
+import com.aula.devicestudio.protocol.FeatureSupport
 import com.aula.devicestudio.protocol.LinkRole
 import com.aula.devicestudio.protocol.OnboardConfigSnapshot
 import com.aula.devicestudio.protocol.PacketParseResult
@@ -51,6 +54,13 @@ class V9ProPlusStubDriver : DeviceDriver {
         ),
         features = setOf("dpi", "buttons", "polling", "battery"),
         productMatchRegex = "V9"
+    )
+
+    override fun capabilities(): Map<DeviceFeature, FeatureCapability> = mapOf(
+        DeviceFeature.MOUSE_DPI to FeatureCapability(DeviceFeature.MOUSE_DPI, FeatureSupport.UNSUPPORTED, verified = false),
+        DeviceFeature.MOUSE_DPI_STAGES to FeatureCapability(DeviceFeature.MOUSE_DPI_STAGES, FeatureSupport.UNSUPPORTED, verified = false),
+        DeviceFeature.MOUSE_POLLING_RATE to FeatureCapability(DeviceFeature.MOUSE_POLLING_RATE, FeatureSupport.UNSUPPORTED, verified = false),
+        DeviceFeature.MOUSE_BUTTONS to FeatureCapability(DeviceFeature.MOUSE_BUTTONS, FeatureSupport.UNSUPPORTED, verified = false)
     )
 
     private val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)

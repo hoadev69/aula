@@ -1,9 +1,16 @@
 package com.aula.devicestudio.protocol.s75pro
 
 import com.aula.devicestudio.protocol.DeviceDriver
+import com.aula.devicestudio.protocol.DeviceFeature
 import com.aula.devicestudio.protocol.DeviceInfoResult
 import com.aula.devicestudio.protocol.DeviceProfile
 import com.aula.devicestudio.protocol.DriverPresetAction
+import com.aula.devicestudio.protocol.FeatureApplyOutcome
+import com.aula.devicestudio.protocol.FeatureCapability
+import com.aula.devicestudio.protocol.FeatureReadOutcome
+import com.aula.devicestudio.protocol.FeatureSupport
+import com.aula.devicestudio.protocol.KbLightingConfig
+import com.aula.devicestudio.protocol.KbPerKeyConfig
 import com.aula.devicestudio.protocol.LinkRole
 import com.aula.devicestudio.protocol.OnboardConfigSnapshot
 import com.aula.devicestudio.protocol.PacketParseResult
@@ -14,6 +21,7 @@ import com.aula.devicestudio.usb.UsbHostManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Driver đầy đủ cho bàn phím cơ AULA S75 Pro (giao thức `aula04`).
@@ -27,7 +35,106 @@ class S75ProDriver : DeviceDriver {
 
     override val profile: DeviceProfile = S75ProProfile.PROFILE
 
+    override fun capabilities(): Map<DeviceFeature, FeatureCapability> = mapOf(
+        DeviceFeature.KB_LIGHTING to FeatureCapability(DeviceFeature.KB_LIGHTING, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
+        DeviceFeature.KB_SIDE_BAR to FeatureCapability(DeviceFeature.KB_SIDE_BAR, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
+        DeviceFeature.KB_PER_KEY_RGB to FeatureCapability(DeviceFeature.KB_PER_KEY_RGB, FeatureSupport.READ_WRITE_SUPPORTED, verified = true, confirmsWrite = false),
+        DeviceFeature.KB_KEYMAP to FeatureCapability(DeviceFeature.KB_KEYMAP, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
+        DeviceFeature.KB_SETTINGS to FeatureCapability(DeviceFeature.KB_SETTINGS, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
+        DeviceFeature.KB_SCREEN to FeatureCapability(DeviceFeature.KB_SCREEN, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
+        DeviceFeature.KB_CLOCK_SYNC to FeatureCapability(DeviceFeature.KB_CLOCK_SYNC, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false)
+    )
+
+    @Suppress("UNCHECKED_CAST")
+    override fun applyFeature(
+        transport: UsbHostManager,
+        linkRole: LinkRole,
+        feature: DeviceFeature,
+        value: Any
+    ): FeatureApplyOutcome {
+        return when (feature) {
+            DeviceFeature.KB_LIGHTING -> {
+                val cfg = value as? KbLightingConfig ?: return FeatureApplyOutcome.Failed("Invalid lighting config")
+                applyLighting(
+                    transport = transport,
+                    linkRole = linkRole,
+                    mode = cfg.mode,
+                    r = cfg.r,
+                    g = cfg.g,
+                    b = cfg.b,
+                    colorful = cfg.colorful,
+                    brightness = cfg.brightness,
+                    speed = cfg.speed,
+                    direction = cfg.direction
+                )
+                FeatureApplyOutcome.SentUnconfirmed
+            }
+            DeviceFeature.KB_SIDE_BAR -> {
+                val mode = value as? Int ?: return FeatureApplyOutcome.Failed("Invalid bar mode")
+                applyBarLight(transport, linkRole, mode)
+                FeatureApplyOutcome.SentUnconfirmed
+            }
+            DeviceFeature.KB_PER_KEY_RGB -> {
+                val cfg = value as? KbPerKeyConfig ?: return FeatureApplyOutcome.Failed("Invalid per-key config")
+                applyPerKeyColors(
+                    transport = transport,
+                    linkRole = linkRole,
+                    colors = cfg.colors,
+                    brightness = cfg.brightness.coerceIn(0, 5)
+                )
+                FeatureApplyOutcome.SentUnconfirmed
+            }
+            DeviceFeature.KB_SETTINGS -> {
+                val settings = value as? Map<String, Int> ?: return FeatureApplyOutcome.Failed("Invalid settings map")
+                applySettings(transport, linkRole, settings)
+                FeatureApplyOutcome.SentUnconfirmed
+            }
+            DeviceFeature.KB_CLOCK_SYNC -> {
+                syncTime(transport, linkRole, slot = 1)
+                FeatureApplyOutcome.SentUnconfirmed
+            }
+            else -> FeatureApplyOutcome.Unsupported
+        }
+    }
+
+    override fun readFeature(
+        transport: UsbHostManager,
+        linkRole: LinkRole,
+        feature: DeviceFeature
+    ): FeatureReadOutcome {
+        return when (feature) {
+            DeviceFeature.KB_PER_KEY_RGB -> {
+                if (linkRole != LinkRole.USB) {
+                    FeatureReadOutcome.Unsupported
+                } else {
+                    val block = readLivePerKeyBlockUsb(transport)
+                        ?: return FeatureReadOutcome.Failed("OP 0xF5 returned no data")
+                    val decoded = S75ProProfile.decodeUserLightBlock(block)
+                    if (decoded.isEmpty()) {
+                        FeatureReadOutcome.Failed("Decoded Per-Key RGB block is empty")
+                    } else {
+                        FeatureReadOutcome.Value(decoded)
+                    }
+                }
+            }
+            else -> FeatureReadOutcome.Unsupported
+        }
+    }
+
     private val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+    private val screenUploadBusy = AtomicBoolean(false)
+
+    enum class ScreenUploadStage {
+        ACQUIRING_INTERFACE,
+        UPLOADING_CHUNKS,
+        WAITING_ACK,
+        FINALIZING
+    }
+
+    sealed class ScreenUploadResult {
+        data class Success(val chunks: Int) : ScreenUploadResult()
+        data class Failed(val reason: String, val cancelled: Boolean = false) : ScreenUploadResult()
+    }
 
     override fun readDeviceInfo(transport: UsbHostManager, linkRole: LinkRole): DeviceInfoResult {
         if (linkRole == LinkRole.DONGLE) {
@@ -585,21 +692,108 @@ class S75ProDriver : DeviceDriver {
         transport: UsbHostManager,
         frames: List<S75ProProfile.ScreenFrame>,
         slot: Int = 1,
-        onProgress: ((done: Int, total: Int) -> Unit)? = null
-    ): Boolean {
-        if (frames.isEmpty()) return false
-        val (data, chunks) = S75ProProfile.buildScreenImage(frames)
-        usbCmd(transport, S75ProProfile.Op.BEGIN)
-        usbCmd(transport, S75ProProfile.Op.SCREEN, b2 = slot, count = chunks)
-        val chunkSize = S75ProProfile.Screen.CHUNK_SIZE
-        for (i in 0 until chunks) {
-            val start = i * chunkSize
-            val chunk = data.copyOfRange(start, start + chunkSize)
-            transport.transferInterrupt(chunk, timeoutMs = 800, readResponse = false)
-            onProgress?.invoke(i + 1, chunks)
-            Thread.sleep(10)
+        linkRole: LinkRole = LinkRole.USB,
+        isCancelled: () -> Boolean = { false },
+        onStage: ((ScreenUploadStage) -> Unit)? = null,
+        onProgress: ((done: Int, total: Int, ackLatencyMs: Long) -> Unit)? = null
+    ): ScreenUploadResult {
+        if (linkRole != LinkRole.USB) {
+            return ScreenUploadResult.Failed("TFT upload requires USB Wired mode")
         }
-        usbCmd(transport, S75ProProfile.Op.END)
-        return true
+        if (frames.isEmpty() || frames.size > S75ProProfile.Screen.MAX_FRAMES) {
+            return ScreenUploadResult.Failed("Invalid frame count: ${frames.size}")
+        }
+        if (!screenUploadBusy.compareAndSet(false, true)) {
+            return ScreenUploadResult.Failed("Another TFT upload is already running")
+        }
+
+        try {
+            val connState = transport.connectionState.value as? UsbConnectionState.Connected
+                ?: return ScreenUploadResult.Failed("USB device is not connected")
+            val safeSlot = slot.coerceIn(1, 2)
+            val (data, chunks) = S75ProProfile.buildScreenImage(frames)
+
+            transport.log(
+                LogLevel.INFO,
+                "TFT Upload start: ${connState.device.vidHex}:${connState.device.pidHex} " +
+                    "mainIface=${connState.activeInterface.id} slot=$safeSlot frames=${frames.size} " +
+                    "payload=${data.size}B chunks=$chunks"
+            )
+
+            onStage?.invoke(ScreenUploadStage.ACQUIRING_INTERFACE)
+            val screenHandle = transport.acquireSecondaryOutInInterface()
+                ?: return ScreenUploadResult.Failed(
+                    "No dedicated screen HID interface (OUT+IN) available; aborted before BEGIN"
+                )
+
+            var began = false
+            try {
+                val beginRes = usbCmd(transport, S75ProProfile.Op.BEGIN)
+                if (beginRes == null) {
+                    return ScreenUploadResult.Failed("BEGIN (0x18) failed on main interface #${connState.activeInterface.id}")
+                }
+                began = true
+                transport.log(LogLevel.INFO, "TFT BEGIN (0x18) ok on mainIface=${connState.activeInterface.id}")
+
+                val screenRes = usbCmd(transport, S75ProProfile.Op.SCREEN, b2 = safeSlot, count = chunks)
+                if (screenRes == null) {
+                    return ScreenUploadResult.Failed("SCREEN (0x72) failed on main interface #${connState.activeInterface.id}")
+                }
+                transport.log(
+                    LogLevel.INFO,
+                    "TFT SCREEN (0x72 slot=$safeSlot chunks=$chunks) ok; streaming to screenIface=${screenHandle.interfaceId}"
+                )
+
+                val chunkSize = S75ProProfile.Screen.CHUNK_SIZE
+                for (i in 0 until chunks) {
+                    if (isCancelled() || Thread.currentThread().isInterrupted) {
+                        return ScreenUploadResult.Failed("Upload cancelled by user", cancelled = true)
+                    }
+                    if (transport.connectionState.value !is UsbConnectionState.Connected) {
+                        return ScreenUploadResult.Failed("USB disconnected during chunk ${i + 1}/$chunks")
+                    }
+
+                    onStage?.invoke(ScreenUploadStage.UPLOADING_CHUNKS)
+                    val start = i * chunkSize
+                    val chunk = data.copyOfRange(start, start + chunkSize)
+                    onStage?.invoke(ScreenUploadStage.WAITING_ACK)
+
+                    when (val tx = transport.transferSecondaryOutAndAck(chunk, writeTimeoutMs = 800, ackTimeoutMs = 300)) {
+                        is UsbHostManager.SecondaryTransferResult.Failure -> {
+                            transport.log(
+                                LogLevel.ERROR,
+                                "TFT chunk ${i + 1}/$chunks failed on screenIface=${screenHandle.interfaceId}: ${tx.reason}"
+                            )
+                            return ScreenUploadResult.Failed("Chunk ${i + 1}/$chunks: ${tx.reason}")
+                        }
+                        is UsbHostManager.SecondaryTransferResult.Success -> {
+                            if (i % 8 == 0 || i == chunks - 1) {
+                                transport.log(
+                                    LogLevel.INFO,
+                                    "TFT chunk ${i + 1}/$chunks ok (${tx.txBytes}B, ack=${tx.ackLatencyMs}ms)"
+                                )
+                            }
+                            onProgress?.invoke(i + 1, chunks, tx.ackLatencyMs)
+                        }
+                    }
+                }
+
+                onStage?.invoke(ScreenUploadStage.FINALIZING)
+                val endRes = usbCmd(transport, S75ProProfile.Op.END)
+                began = false
+                if (endRes == null) {
+                    return ScreenUploadResult.Failed("END (0x02) failed on main interface #${connState.activeInterface.id}")
+                }
+                transport.log(LogLevel.INFO, "TFT Upload completed ($chunks chunks, slot=$safeSlot)")
+                return ScreenUploadResult.Success(chunks)
+            } finally {
+                if (began && transport.connectionState.value is UsbConnectionState.Connected) {
+                    runCatching { usbCmd(transport, S75ProProfile.Op.END, readback = false) }
+                }
+                transport.releaseSecondaryInterface()
+            }
+        } finally {
+            screenUploadBusy.set(false)
+        }
     }
 }

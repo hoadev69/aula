@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aula.devicestudio.protocol.DeviceKind
 import com.aula.devicestudio.protocol.LinkRole
+import com.aula.devicestudio.protocol.LiveApplyStatus
 import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.theme.StudioColors
 
@@ -774,6 +775,19 @@ fun ConnectionBadge(
             )
         }
     }
+}
+
+@Composable
+fun LiveApplyStatusBadge(status: LiveApplyStatus) {
+    val s = I18n.S
+    val color = when (status) {
+        LiveApplyStatus.APPLIED, LiveApplyStatus.READBACK -> StudioColors.AccentGreen
+        LiveApplyStatus.PENDING, LiveApplyStatus.APPLYING, LiveApplyStatus.SENT_UNCONFIRMED -> StudioColors.PrimaryLight
+        LiveApplyStatus.FAILED -> StudioColors.AccentRed
+        LiveApplyStatus.UNSUPPORTED, LiveApplyStatus.UNKNOWN -> StudioColors.AccentAmber
+        LiveApplyStatus.SELECTED -> StudioColors.TextSecondary
+    }
+    StatusBadge(text = s.liveStatusLabel(status), color = color)
 }
 
 @Composable

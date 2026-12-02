@@ -35,6 +35,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,8 +52,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aula.devicestudio.protocol.DeviceDriver
+import com.aula.devicestudio.protocol.DeviceFeature
 import com.aula.devicestudio.protocol.DeviceInfoResult
+import com.aula.devicestudio.protocol.FeatureSyncState
 import com.aula.devicestudio.protocol.LinkRole
+import com.aula.devicestudio.protocol.LiveApplyEngine
+import com.aula.devicestudio.protocol.LiveApplyStatus
 import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.model.MouseButtonSlot
 import com.aula.devicestudio.ui.model.MouseTab
@@ -70,6 +75,7 @@ import kotlin.math.roundToInt
 fun MouseShell(
     driver: DeviceDriver,
     connectionState: UsbConnectionState,
+    liveApplyEngine: LiveApplyEngine,
     deviceInfo: DeviceInfoResult?,
     selectedTab: MouseTab,
     onSelectTab: (MouseTab) -> Unit,
@@ -90,6 +96,9 @@ fun MouseShell(
 ) {
     val s = I18n.S
     var draft by remember(driver.profile.id) { mutableStateOf(MouseUiDraftState()) }
+    val featureStates by liveApplyEngine.featureStates.collectAsState()
+    val dpiSyncState = featureStates[driver.profile.id to DeviceFeature.MOUSE_DPI]
+        ?: liveApplyEngine.stateFor(driver, DeviceFeature.MOUSE_DPI)
     val connected = connectionState as? UsbConnectionState.Connected
     val isOnline = connected?.device?.matchedDriver?.profile?.id == driver.profile.id
     val linkRole = connected?.device?.linkRole
@@ -136,8 +145,26 @@ fun MouseShell(
                 onReadDeviceInfo = onReadDeviceInfo
             )
             MouseTab.DPI -> MouseDpiSection(
+                driver = driver,
                 draft = draft,
-                onUpdateDraft = { draft = it }
+                dpiSyncState = dpiSyncState,
+                onUpdateDraft = { next, feature, value, debounceMs ->
+                    draft = next
+                    liveApplyEngine.submit(
+                        driver = driver,
+                        feature = feature,
+                        value = value,
+                        debounceMs = debounceMs,
+                        validator = { v ->
+                            if (feature == DeviceFeature.MOUSE_DPI) {
+                                val dpi = v as? Int ?: return@submit "Invalid DPI"
+                                if (dpi !in 50..26000) "DPI out of range (50..26000)" else null
+                            } else {
+                                null
+                            }
+                        }
+                    )
+                }
             )
             MouseTab.BUTTONS -> MouseButtonsSection(
                 driver = driver,
@@ -335,8 +362,10 @@ private fun MetricMiniCard(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MouseDpiSection(
+    driver: DeviceDriver,
     draft: MouseUiDraftState,
-    onUpdateDraft: (MouseUiDraftState) -> Unit
+    dpiSyncState: FeatureSyncState,
+    onUpdateDraft: (MouseUiDraftState, DeviceFeature, Any, Long) -> Unit
 ) {
     val s = I18n.S
     val quickPresets = remember { listOf(400, 800, 1600, 3200, 6400) }
@@ -347,7 +376,13 @@ private fun MouseDpiSection(
             SettingsCard(
                 title = s.dpiStagesTitle,
                 subtitle = s.dpiStagesSubtitle,
-                headerRight = { UnintegratedBadge(s.dpiUnintegratedBadge) }
+                headerRight = {
+                    if (driver.profile.verified) {
+                        LiveApplyStatusBadge(dpiSyncState.status)
+                    } else {
+                        UnintegratedBadge(s.dpiUnintegratedBadge)
+                    }
+                }
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     draft.dpiStages.forEachIndexed { idx, dpiVal ->
@@ -391,7 +426,8 @@ private fun MouseDpiSection(
                                                 shape = CircleShape
                                             )
                                             .clickable(enabled = inCycle) {
-                                                onUpdateDraft(draft.copy(activeDpiStage = idx))
+                                                val next = draft.copy(activeDpiStage = idx)
+                                                onUpdateDraft(next, DeviceFeature.MOUSE_DPI, next.dpiStages.getOrElse(idx) { 800 }, 0L)
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -408,7 +444,7 @@ private fun MouseDpiSection(
                                         onValueChange = { nv ->
                                             val snapped = ((nv / 50) * 50).coerceIn(50, 26000)
                                             val updated = draft.dpiStages.toMutableList().apply { this[idx] = snapped }
-                                            onUpdateDraft(draft.copy(dpiStages = updated))
+                                            onUpdateDraft(draft.copy(dpiStages = updated), DeviceFeature.MOUSE_DPI, snapped, 0L)
                                         },
                                         range = 50..26000,
                                         suffix = "DPI",
@@ -422,7 +458,7 @@ private fun MouseDpiSection(
                                             onValueChange = { raw ->
                                                 val snapped = ((raw.roundToInt() / 50) * 50).coerceIn(50, 26000)
                                                 val updated = draft.dpiStages.toMutableList().apply { this[idx] = snapped }
-                                                onUpdateDraft(draft.copy(dpiStages = updated))
+                                                onUpdateDraft(draft.copy(dpiStages = updated), DeviceFeature.MOUSE_DPI, snapped, 180L)
                                             },
                                             valueRange = 50f..26000f,
                                             enabled = inCycle
@@ -443,7 +479,7 @@ private fun MouseDpiSection(
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .clickable(enabled = inCycle) {
                                                     val updated = draft.dpiStages.toMutableList().apply { this[idx] = preset }
-                                                    onUpdateDraft(draft.copy(dpiStages = updated))
+                                                    onUpdateDraft(draft.copy(dpiStages = updated), DeviceFeature.MOUSE_DPI, preset, 0L)
                                                 }
                                         ) {
                                             Text(
@@ -471,7 +507,7 @@ private fun MouseDpiSection(
                     onValueChange = { v ->
                         val count = v.roundToInt().coerceIn(1, 6)
                         val active = draft.activeDpiStage.coerceAtMost(count - 1)
-                        onUpdateDraft(draft.copy(dpiStageCount = count, activeDpiStage = active))
+                        onUpdateDraft(draft.copy(dpiStageCount = count, activeDpiStage = active), DeviceFeature.MOUSE_DPI_STAGES, count, 0L)
                     },
                     valueRange = 1f..6f,
                     steps = 4
@@ -490,7 +526,7 @@ private fun MouseDpiSection(
                 SegmentedControl(
                     options = listOf(0 to s.dpiLedOff, 1 to s.dpiLedSteady, 2 to s.dpiLedBreathing),
                     selected = draft.dpiLedMode,
-                    onSelect = { onUpdateDraft(draft.copy(dpiLedMode = it)) }
+                    onSelect = { onUpdateDraft(draft.copy(dpiLedMode = it), DeviceFeature.MOUSE_DPI_STAGES, it, 0L) }
                 )
             }
 
@@ -983,13 +1019,17 @@ fun DeviceHardwareSection(
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "Interface #${iface.index} (id=${iface.id}) · ${iface.classLabel}",
+                                            text = "Interface #${iface.index} (id=${iface.id}) · ${iface.classLabel} (${iface.interfaceClass}/${iface.interfaceSubclass}/${iface.interfaceProtocol})",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (isSelected) StudioColors.PrimaryLight else StudioColors.TextPrimary
+                                            color = if (isSelected) StudioColors.PrimaryLight else StudioColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                                         )
                                         if (isSelected) {
                                             Text(s.statusClaimed, fontSize = 11.sp, color = StudioColors.AccentGreen)

@@ -32,9 +32,11 @@ import com.aula.devicestudio.backup.ConfigBackupManager
 import com.aula.devicestudio.protocol.DeviceDriver
 import com.aula.devicestudio.protocol.DeviceInfoResult
 import com.aula.devicestudio.protocol.LinkRole
+import com.aula.devicestudio.protocol.LiveApplyEngine
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
 import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.model.KeyboardTab
+import com.aula.devicestudio.ui.model.LightingEffectDraft
 import com.aula.devicestudio.ui.model.PaintTool
 import com.aula.devicestudio.ui.model.UserMacro
 import com.aula.devicestudio.ui.theme.StudioColors
@@ -52,6 +54,7 @@ fun KeyboardShell(
     driver: DeviceDriver,
     scope: CoroutineScope,
     usbHostManager: UsbHostManager,
+    liveApplyEngine: LiveApplyEngine,
     backupManager: ConfigBackupManager,
     connectionState: UsbConnectionState,
     deviceInfo: DeviceInfoResult?,
@@ -71,9 +74,13 @@ fun KeyboardShell(
     onOpenHexConsole: () -> Unit,
     onPlaceholderNotice: (String) -> Unit,
     perKeyColors: Map<Int, Triple<Int, Int, Int>>,
+    lightingDraft: LightingEffectDraft,
+    onUpdateLightingDraft: (LightingEffectDraft) -> Unit,
+    activeHardwareLightingMode: Int?,
     onUpdatePerKeyColors: (Map<Int, Triple<Int, Int, Int>>) -> Unit,
     selectedKeys: Set<Int>,
     selectedKeycode: Int?,
+    onSelectAllKeys: () -> Unit,
     onKeyClick: (Int, Boolean) -> Unit,
     onKeyPaint: (Int) -> Unit,
     onKeyRightClick: (Int) -> Unit,
@@ -147,11 +154,16 @@ fun KeyboardShell(
                 driver = driver,
                 scope = scope,
                 usbHostManager = usbHostManager,
+                liveApplyEngine = liveApplyEngine,
                 isOnline = isOnline,
                 linkRole = linkRole,
                 perKeyColors = perKeyColors,
+                lightingDraft = lightingDraft,
+                onUpdateLightingDraft = onUpdateLightingDraft,
+                activeHardwareLightingMode = activeHardwareLightingMode,
                 onUpdatePerKeyColors = onUpdatePerKeyColors,
                 selectedKeys = selectedKeys,
+                onSelectAllKeys = onSelectAllKeys,
                 onKeyClick = onKeyClick,
                 onKeyPaint = onKeyPaint,
                 onKeyRightClick = onKeyRightClick,
@@ -198,6 +210,7 @@ fun KeyboardShell(
             KeyboardTab.CONFIGURATION -> SettingsBackupPanel(
                 backupManager = backupManager,
                 usbHostManager = usbHostManager,
+                liveApplyEngine = liveApplyEngine,
                 scope = scope,
                 activeDriver = driver,
                 isOnline = isOnline,

@@ -24,8 +24,6 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -231,66 +230,83 @@ fun KeyboardView(
                     }?.def?.code
                 }
 
+                val currentTool by rememberUpdatedState(paintTool)
+                val currentOnKeyPaint by rememberUpdatedState(onKeyPaint)
+                val currentOnKeyClick by rememberUpdatedState(onKeyClick)
+                val currentOnKeyRightClick by rememberUpdatedState(onKeyRightClick)
+
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(scale, offsetX, offsetY, paintTool) {
+                        .pointerInput(scale, offsetX, offsetY) {
                             awaitPointerEventScope {
-                                var lastPaintedCode: Int? = null
+                                var isDragSessionActive = false
+                                val dragVisitedKeys = mutableSetOf<Int>()
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     val change = event.changes.firstOrNull()
                                     if (change != null) {
                                         val pos = change.position
                                         val code = pointToKeyCode(pos.x, pos.y)
+                                        val tool = currentTool
+                                        val paintCb = currentOnKeyPaint
+                                        val canDragPaint = (tool == PaintTool.BRUSH || tool == PaintTool.ERASER) && paintCb != null
 
                                         when (event.type) {
                                             PointerEventType.Move, PointerEventType.Enter -> {
                                                 if (hoveredKeyCode != code) {
                                                     hoveredKeyCode = code
                                                 }
+                                                if (isDragSessionActive && canDragPaint) {
+                                                    val isDown = event.buttons.isPrimaryPressed || event.changes.any { it.pressed }
+                                                    if (isDown && code != null && dragVisitedKeys.add(code)) {
+                                                        paintCb!!.invoke(code)
+                                                    } else if (!isDown) {
+                                                        isDragSessionActive = false
+                                                        dragVisitedKeys.clear()
+                                                    }
+                                                }
                                             }
                                             PointerEventType.Exit -> {
                                                 hoveredKeyCode = null
-                                                lastPaintedCode = null
+                                                isDragSessionActive = false
+                                                dragVisitedKeys.clear()
                                             }
                                             PointerEventType.Release -> {
-                                                lastPaintedCode = null
+                                                isDragSessionActive = false
+                                                dragVisitedKeys.clear()
                                             }
                                             PointerEventType.Press -> {
                                                 val isRightClick = event.buttons.isSecondaryPressed
                                                 if (code != null) {
                                                     if (isRightClick) {
+                                                        isDragSessionActive = false
+                                                        dragVisitedKeys.clear()
                                                         contextMenuKey = keys.firstOrNull { it.code == code }
                                                         contextMenuOffset = with(density) {
                                                             DpOffset(pos.x.toDp(), pos.y.toDp())
                                                         }
-                                                        onKeyRightClick?.invoke(code)
-                                                    } else {
-                                                        if (paintTool != PaintTool.SELECT && onKeyPaint != null) {
-                                                            lastPaintedCode = code
-                                                            onKeyPaint.invoke(code)
-                                                        } else {
-                                                            val isMulti = event.keyboardModifiers.isCtrlPressed ||
-                                                                event.keyboardModifiers.isShiftPressed
-                                                            onKeyClick(code, isMulti)
+                                                        currentOnKeyRightClick?.invoke(code)
+                                                    } else if (canDragPaint) {
+                                                        isDragSessionActive = true
+                                                        dragVisitedKeys.clear()
+                                                        if (dragVisitedKeys.add(code)) {
+                                                            paintCb!!.invoke(code)
                                                         }
+                                                    } else {
+                                                        isDragSessionActive = false
+                                                        dragVisitedKeys.clear()
+                                                        val isMulti = event.keyboardModifiers.isCtrlPressed ||
+                                                            event.keyboardModifiers.isShiftPressed
+                                                        currentOnKeyClick(code, isMulti)
                                                     }
                                                 }
                                             }
                                         }
-
-                                        // Drag painting in BRUSH / ERASER mode
-                                        if ((paintTool == PaintTool.BRUSH || paintTool == PaintTool.ERASER) && onKeyPaint != null) {
-                                            val isDown = event.buttons.isPrimaryPressed || event.changes.any { it.pressed }
-                                            if (isDown && code != null && code != lastPaintedCode) {
-                                                lastPaintedCode = code
-                                                onKeyPaint.invoke(code)
-                                            }
-                                        }
-                                    } else if (event.type == PointerEventType.Exit) {
+                                    } else if (event.type == PointerEventType.Exit || event.type == PointerEventType.Release) {
                                         hoveredKeyCode = null
-                                        lastPaintedCode = null
+                                        isDragSessionActive = false
+                                        dragVisitedKeys.clear()
                                     }
                                 }
                             }
@@ -462,6 +478,7 @@ fun KeyboardView(
                         DropdownMenuItem(
                             text = { Text(I18n.S.kbCtxClearKey) },
                             onClick = {
+                                onKeyRightClick?.invoke(targetKey.code)
                                 contextMenuKey = null
                             }
                         )
@@ -469,37 +486,12 @@ fun KeyboardView(
                 }
             }
 
-            // Keyboard bottom toolbar: Paint Tool modes & Hints
+            // Compact DeX interaction hint (single unified paint toolbar lives in LightingPanel)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = I18n.S.kbToolbarLabel,
-                        fontSize = 11.sp,
-                        color = StudioColors.TextMuted,
-                        fontWeight = FontWeight.Medium
-                    )
-
-                    PaintTool.entries.forEach { tool ->
-                        FilterChip(
-                            selected = paintTool == tool,
-                            onClick = { onSelectPaintTool?.invoke(tool) },
-                            label = { Text(tool.localizedLabel(I18n.S), fontSize = 11.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = StudioColors.Primary.copy(alpha = 0.2f),
-                                selectedLabelColor = StudioColors.Primary
-                            ),
-                            modifier = Modifier.height(28.dp)
-                        )
-                    }
-                }
-
                 Text(
                     text = I18n.S.kbDexHint,
                     fontSize = 10.sp,

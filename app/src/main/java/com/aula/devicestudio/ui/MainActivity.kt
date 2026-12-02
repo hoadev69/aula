@@ -70,16 +70,23 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.IntentCompat
 import com.aula.devicestudio.backup.ConfigBackupManager
+import com.aula.devicestudio.protocol.AutoClockSyncCoordinator
 import com.aula.devicestudio.protocol.DeviceDriver
+import com.aula.devicestudio.protocol.DeviceFeature
+import com.aula.devicestudio.protocol.DeviceStateSyncCoordinator
 import com.aula.devicestudio.protocol.DeviceInfoResult
 import com.aula.devicestudio.protocol.DeviceKind
 import com.aula.devicestudio.protocol.DeviceRegistry
 import com.aula.devicestudio.protocol.DriverPresetAction
+import com.aula.devicestudio.protocol.KbLightingConfig
 import com.aula.devicestudio.protocol.LinkRole
+import com.aula.devicestudio.protocol.LiveApplyEngine
+import com.aula.devicestudio.protocol.LiveApplyStatus
 import com.aula.devicestudio.protocol.OnboardConfigSnapshot
 import com.aula.devicestudio.protocol.TransferMode
 import com.aula.devicestudio.protocol.s75pro.S75ProDriver
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
+import com.aula.devicestudio.protocol.toActiveSession
 import com.aula.devicestudio.ui.components.AppHeader
 import com.aula.devicestudio.ui.components.HomeScreen
 import com.aula.devicestudio.ui.components.KeyboardShell
@@ -100,6 +107,7 @@ import com.aula.devicestudio.ui.i18n.stringsForLanguage
 import com.aula.devicestudio.ui.model.AppDestination
 import com.aula.devicestudio.ui.model.DefaultProfiles
 import com.aula.devicestudio.ui.model.KeyboardTab
+import com.aula.devicestudio.ui.model.LightingEffectDraft
 import com.aula.devicestudio.ui.model.MouseTab
 import com.aula.devicestudio.ui.model.PaintTool
 import com.aula.devicestudio.ui.theme.AulaStudioTheme
@@ -108,7 +116,10 @@ import com.aula.devicestudio.usb.ConsoleLogEntry
 import com.aula.devicestudio.usb.LogLevel
 import com.aula.devicestudio.usb.UsbConnectionState
 import com.aula.devicestudio.usb.UsbHostManager
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -117,12 +128,28 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var usbHostManager: UsbHostManager
     private lateinit var backupManager: ConfigBackupManager
+    private lateinit var activityScope: CoroutineScope
+    private lateinit var liveApplyEngine: LiveApplyEngine
+    private lateinit var autoClockSync: AutoClockSyncCoordinator
+    private lateinit var deviceStateSync: DeviceStateSyncCoordinator
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         usbHostManager = UsbHostManager(applicationContext)
         backupManager = ConfigBackupManager(applicationContext)
+        activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        liveApplyEngine = LiveApplyEngine(activityScope, usbHostManager)
+        autoClockSync = AutoClockSyncCoordinator(activityScope, usbHostManager)
+        deviceStateSync = DeviceStateSyncCoordinator(activityScope, usbHostManager, liveApplyEngine)
+        activityScope.launch {
+            usbHostManager.connectionState.collect { state ->
+                val session = state.toActiveSession()
+                liveApplyEngine.onSessionChanged(session)
+                autoClockSync.onSessionChanged(session)
+                deviceStateSync.onSessionChanged(session)
+            }
+        }
         usbHostManager.registerReceivers()
 
         handleUsbIntent(intent)
@@ -131,7 +158,9 @@ class MainActivity : ComponentActivity() {
             AulaStudioTheme {
                 AulaDeviceStudioAppShell(
                     usbHostManager = usbHostManager,
-                    backupManager = backupManager
+                    backupManager = backupManager,
+                    liveApplyEngine = liveApplyEngine,
+                    deviceStateSync = deviceStateSync
                 )
             }
         }
@@ -144,6 +173,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        deviceStateSync.dispose()
+        autoClockSync.dispose()
+        liveApplyEngine.cancelAll()
+        activityScope.cancel()
         usbHostManager.unregisterReceivers()
         usbHostManager.disconnect()
         super.onDestroy()
@@ -158,7 +191,7 @@ class MainActivity : ComponentActivity() {
             )
             usbHostManager.scanAndConnect(device)
         } else {
-            usbHostManager.refreshDeviceList()
+            usbHostManager.scanAndConnect() // auto-connect already-plugged supported devices
         }
     }
 }
@@ -169,7 +202,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AulaDeviceStudioAppShell(
     usbHostManager: UsbHostManager,
-    backupManager: ConfigBackupManager
+    backupManager: ConfigBackupManager,
+    liveApplyEngine: LiveApplyEngine,
+    deviceStateSync: DeviceStateSyncCoordinator
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -182,6 +217,7 @@ private fun AulaDeviceStudioAppShell(
     val connectionState by usbHostManager.connectionState.collectAsState()
     val discoveredDevices by usbHostManager.discoveredDevices.collectAsState()
     val logs by usbHostManager.logs.collectAsState()
+    val syncSnapshot by deviceStateSync.snapshot.collectAsState()
 
     val registeredDrivers = remember { DeviceRegistry.allDrivers() }
     val connectedState = connectionState as? UsbConnectionState.Connected
@@ -206,6 +242,18 @@ private fun AulaDeviceStudioAppShell(
     }
 
     var deviceInfoMap by remember { mutableStateOf<Map<String, DeviceInfoResult>>(emptyMap()) }
+    var perKeyDirty by remember { mutableStateOf(false) }
+    var activeHardwareLightingMode by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(connectedState?.device?.device?.deviceId) {
+        perKeyDirty = false
+        activeHardwareLightingMode = null
+    }
+    LaunchedEffect(syncSnapshot.deviceInfo) {
+        syncSnapshot.deviceInfo?.let { info ->
+            deviceInfoMap = deviceInfoMap + (info.modelId to info)
+        }
+    }
 
     val profiles = remember(strings) {
         listOf(
@@ -218,6 +266,34 @@ private fun AulaDeviceStudioAppShell(
 
     // Keyboard workspace state
     var perKeyColors by remember { mutableStateOf<Map<Int, Triple<Int, Int, Int>>>(emptyMap()) }
+    var lightingDraft by remember { mutableStateOf(LightingEffectDraft()) }
+    val engineStates by liveApplyEngine.featureStates.collectAsState()
+    val kbLightingSync = engineStates[selectedDriver.profile.id to DeviceFeature.KB_LIGHTING]
+    val kbPerKeySync = engineStates[selectedDriver.profile.id to DeviceFeature.KB_PER_KEY_RGB]
+    LaunchedEffect(kbLightingSync?.status, kbLightingSync?.selectedValue) {
+        if (kbLightingSync?.status == LiveApplyStatus.SENT_UNCONFIRMED ||
+            kbLightingSync?.status == LiveApplyStatus.APPLIED
+        ) {
+            (kbLightingSync.selectedValue as? KbLightingConfig)?.let {
+                activeHardwareLightingMode = it.mode
+            }
+        }
+    }
+    LaunchedEffect(kbPerKeySync?.status, kbPerKeySync?.selectedValue) {
+        if (kbPerKeySync?.status == LiveApplyStatus.SENT_UNCONFIRMED ||
+            kbPerKeySync?.status == LiveApplyStatus.APPLIED
+        ) {
+            perKeyDirty = false
+            activeHardwareLightingMode = S75ProProfile.USER_LIGHT_MODE
+        }
+    }
+    LaunchedEffect(syncSnapshot.featureValues) {
+        @Suppress("UNCHECKED_CAST")
+        val syncedRgb = syncSnapshot.featureValues[DeviceFeature.KB_PER_KEY_RGB] as? Map<Int, Triple<Int, Int, Int>>
+        if (syncedRgb != null && !perKeyDirty) {
+            perKeyColors = syncedRgb
+        }
+    }
     var selectedKeys by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var selectedKeycode by remember { mutableStateOf<Int?>(null) }
     var activeLayer by remember { mutableStateOf("Base") }
@@ -295,6 +371,8 @@ private fun AulaDeviceStudioAppShell(
     val triggerReadInfo: (DeviceDriver) -> Unit = { drv ->
         if (connectedState == null) {
             Toast.makeText(context, strings.toastConnectUsbFirst, Toast.LENGTH_SHORT).show()
+        } else if (connectedState.device.matchedDriver?.profile?.id == drv.profile.id) {
+            deviceStateSync.refresh(connectionState.toActiveSession())
         } else {
             isBusy = true
             scope.launch {
@@ -359,7 +437,7 @@ private fun AulaDeviceStudioAppShell(
             Column(modifier = Modifier.fillMaxSize()) {
                 // 1. Desktop App Header
                 AppHeader(
-                    onRescanUsb = { usbHostManager.scanAndConnect() },
+                    onRescanUsb = { usbHostManager.scanAndConnect(userInitiated = true) },
                     onOpenHexConsole = { showHexConsoleDialog = true },
                     onOpenSettings = {
                         destination = if (destination == AppDestination.APP_SETTINGS) {
@@ -388,14 +466,25 @@ private fun AulaDeviceStudioAppShell(
                         onSelectDevice = { drv ->
                             selectedDriver = drv
                             destination = AppDestination.DEVICE
-                            val matchingUsb = discoveredDevices.firstOrNull {
-                                it.matchedDriver?.profile?.id == drv.profile.id
+                            val targetDeviceId = com.aula.devicestudio.usb.selectSidebarTargetDeviceId(
+                                activeDriverId = connectedState?.device?.matchedDriver?.profile?.id,
+                                clickedDriverId = drv.profile.id,
+                                candidates = discoveredDevices.map {
+                                    com.aula.devicestudio.usb.UsbCandidate(
+                                        deviceId = it.device.deviceId,
+                                        driverId = it.matchedDriver?.profile?.id,
+                                        linkRole = it.linkRole,
+                                    )
+                                },
+                            )
+                            val targetUsb = targetDeviceId?.let { id ->
+                                discoveredDevices.firstOrNull { it.device.deviceId == id }
                             }
-                            if (matchingUsb != null && connectedState?.device?.device?.deviceId != matchingUsb.device.deviceId) {
-                                usbHostManager.connectToDevice(matchingUsb.device)
+                            if (targetUsb != null && connectedState?.device?.device?.deviceId != targetUsb.device.deviceId) {
+                                usbHostManager.connectToDevice(targetUsb.device)
                             }
                         },
-                        onRescanUsb = { usbHostManager.scanAndConnect() }
+                        onRescanUsb = { usbHostManager.scanAndConnect(userInitiated = true) }
                     )
 
                     Box(
@@ -417,7 +506,7 @@ private fun AulaDeviceStudioAppShell(
                                     selectedDriver = drv
                                     destination = AppDestination.DEVICE
                                 },
-                                onRescanUsb = { usbHostManager.scanAndConnect() },
+                                onRescanUsb = { usbHostManager.scanAndConnect(userInitiated = true) },
                                 onConnectSpecificUsb = { dev -> usbHostManager.connectToDevice(dev) },
                                 onDisconnectUsb = { usbHostManager.disconnect() }
                             )
@@ -427,6 +516,7 @@ private fun AulaDeviceStudioAppShell(
                                     MouseShell(
                                         driver = selectedDriver,
                                         connectionState = connectionState,
+                                        liveApplyEngine = liveApplyEngine,
                                         deviceInfo = deviceInfoMap[selectedDriver.profile.id],
                                         selectedTab = selectedMouseTab,
                                         onSelectTab = { selectedMouseTab = it },
@@ -451,6 +541,7 @@ private fun AulaDeviceStudioAppShell(
                                         driver = selectedDriver,
                                         scope = scope,
                                         usbHostManager = usbHostManager,
+                                        liveApplyEngine = liveApplyEngine,
                                         backupManager = backupManager,
                                         connectionState = connectionState,
                                         deviceInfo = deviceInfoMap[selectedDriver.profile.id],
@@ -494,6 +585,7 @@ private fun AulaDeviceStudioAppShell(
                                                             }
                                                         }
                                                         showNotice(s.toastAppliedKeyboard)
+                                                        perKeyDirty = false
                                                     } catch (e: Exception) {
                                                         usbHostManager.log(LogLevel.ERROR, "Apply error: ${e.message}")
                                                     } finally {
@@ -508,9 +600,18 @@ private fun AulaDeviceStudioAppShell(
                                         onOpenHexConsole = { showHexConsoleDialog = true },
                                         onPlaceholderNotice = showNotice,
                                         perKeyColors = perKeyColors,
-                                        onUpdatePerKeyColors = { perKeyColors = it },
+                                        lightingDraft = lightingDraft,
+                                        onUpdateLightingDraft = { lightingDraft = it },
+                                        activeHardwareLightingMode = activeHardwareLightingMode,
+                                        onUpdatePerKeyColors = {
+                                            perKeyDirty = true
+                                            perKeyColors = it
+                                        },
                                         selectedKeys = selectedKeys,
                                         selectedKeycode = selectedKeycode,
+                                        onSelectAllKeys = {
+                                            selectedKeys = S75ProProfile.LAYOUT.map { it.code }.toSet()
+                                        },
                                         onKeyClick = { code, isMulti ->
                                             selectedKeycode = code
                                             selectedKeys = if (isMulti) {
@@ -521,19 +622,32 @@ private fun AulaDeviceStudioAppShell(
                                         },
                                         onKeyPaint = { code ->
                                             when (paintTool) {
-                                                PaintTool.BRUSH -> perKeyColors = perKeyColors + (code to primaryColor)
+                                                PaintTool.BRUSH -> {
+                                                    perKeyDirty = true
+                                                    perKeyColors = perKeyColors + (code to primaryColor)
+                                                }
                                                 PaintTool.FILL_ALL -> {
+                                                    perKeyDirty = true
                                                     val all = S75ProProfile.LAYOUT.map { it.code }
                                                     perKeyColors = all.associateWith { primaryColor }
                                                 }
-                                                PaintTool.ERASER -> perKeyColors = perKeyColors - code
+                                                PaintTool.ERASER -> {
+                                                    perKeyDirty = true
+                                                    perKeyColors = perKeyColors - code
+                                                }
                                                 PaintTool.SELECT -> {
                                                     selectedKeycode = code
                                                     selectedKeys = setOf(code)
                                                 }
                                             }
                                         },
-                                        onKeyRightClick = { code -> selectedKeycode = code },
+                                        onKeyRightClick = { code ->
+                                            selectedKeycode = code
+                                            if (perKeyColors.containsKey(code)) {
+                                                perKeyDirty = true
+                                                perKeyColors = perKeyColors - code
+                                            }
+                                        },
                                         activeLayer = activeLayer,
                                         onSelectLayer = { activeLayer = it },
                                         paintTool = paintTool,
