@@ -1,3 +1,21 @@
+/*
+ * Upstream: Livvaa / AULA Toolkit (https://github.com/livvaa/AulaToolkit)
+ * Referenced upstream sources:
+ * - src/shared/models/s75pro.ts
+ * - src/shared/models/s75pro.layout.ts
+ * - src/shared/protocols/aula04.ts
+ * - src/shared/keycodes.ts
+ * - src/shared/screenFrames.ts
+ * - src/shared/effectTracker.ts
+ * Original copyright: Copyright (C) 2026 Livvaa
+ * License: GNU General Public License v3.0 or later (GPL-3.0-or-later)
+ *
+ * Modification notice (GPLv3 §5a):
+ * Modified for AULA Device Studio (Android) on 2026-11-30 and 2026-12-03:
+ * - Adapted packet/block builders, layout mapping, and RGB565 frame encoders to Kotlin.
+ * - Protocol constants and hardware IDs reflect device protocol data; Kotlin profile wrapper
+ *   and Android USB Wired Interface #3 rule (2026-12-03) are maintained independently.
+ */
 package com.aula.devicestudio.protocol.s75pro
 
 import com.aula.devicestudio.protocol.DeviceKind

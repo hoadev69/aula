@@ -1,0 +1,46 @@
+AULA Device Studio (Android)
+Copyright (C) 2026 AULA Device Studio contributors
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU General Public License for more details.
+
+------------------------------------------------------------------------
+Upstream Attribution & Provenance Notice
+------------------------------------------------------------------------
+
+AULA Device Studio includes protocol adaptations, derived implementations,
+and device assets originating from:
+
+  Project : AULA Toolkit (https://github.com/livvaa/AulaToolkit)
+  Author  : Livvaa
+  Notice  : Copyright (C) 2026 Livvaa
+  License : GNU General Public License v3.0 or later (GPL-3.0-or-later)
+
+Identified upstream-derived and upstream-copied components:
+1. Copied PNG assets (byte-for-byte from `src/renderer/src/assets/devices/`):
+   - app/src/main/assets/devices/s75pro.png
+   - app/src/main/assets/devices/s75pro-top.png
+   - app/src/main/assets/devices/sc900.png
+2. Adapted / derived Kotlin protocol and utility modules:
+   - app/src/main/java/com/aula/devicestudio/protocol/s75pro/S75ProDriver.kt
+     (adapted from `src/main/hid/drivers/aula04Driver.ts`)
+   - app/src/main/java/com/aula/devicestudio/protocol/s75pro/S75ProProfile.kt
+     (adapted from `src/shared/models/s75pro.ts`, `s75pro.layout.ts`,
+      `src/shared/protocols/aula04.ts`, `keycodes.ts`, `screenFrames.ts`,
+      and `effectTracker.ts`)
+   - app/src/main/java/com/aula/devicestudio/protocol/s75pro/TftImageProcessor.kt
+     (`computeTftScaledRect` scaling math matching `src/renderer/src/media.ts`)
+   - app/src/main/java/com/aula/devicestudio/ui/components/LightingPanel.kt
+     (`LIGHTING_SWATCHES` and `CAP` bitmask constants matching `ui.tsx` and
+      `LightingPanel.tsx`)
+
+This notice preserves upstream attribution without claiming authorship over
+upstream assets or code. AULA Device Studio is an independent, unofficial
+community project and is not affiliated with or endorsed by AULA.

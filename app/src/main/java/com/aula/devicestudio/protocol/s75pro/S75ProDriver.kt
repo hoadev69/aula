@@ -1,3 +1,15 @@
+/*
+ * Upstream: Livvaa / AULA Toolkit (https://github.com/livvaa/AulaToolkit)
+ * Original source: src/main/hid/drivers/aula04Driver.ts
+ * Original copyright: Copyright (C) 2026 Livvaa
+ * License: GNU General Public License v3.0 or later (GPL-3.0-or-later)
+ *
+ * Modification notice (GPLv3 §5a):
+ * Modified for AULA Device Studio (Android) on 2026-11-30 through 2026-12-02:
+ * - Ported from TypeScript to Kotlin/Android.
+ * - Replaced upstream node-hid HidPort transport with Android USB Host API (UsbHostManager).
+ * - Added Android capability descriptors, LiveApply hooks, and secondary screen interface ACK flow.
+ */
 package com.aula.devicestudio.protocol.s75pro
 
 import com.aula.devicestudio.protocol.DeviceDriver

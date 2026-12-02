@@ -28,6 +28,10 @@ data class DecodedTftMedia(
 
 /**
  * Pure scaling math matching `ref-aulatoolkit/src/renderer/src/media.ts` `drawInto`.
+ * Upstream: Livvaa / AULA Toolkit (https://github.com/livvaa/AulaToolkit),
+ * Copyright (C) 2026 Livvaa, GPL-3.0-or-later.
+ * Modification notice (GPLv3 §5a): Adapted to Kotlin `RectF` for `computeTftScaledRect` on 2026-12-01;
+ * remaining SAF URI, `BitmapFactory`, `Movie`, and `Canvas` decoding in this file are independent Android code.
  * Cover = fill 135x240 cropping overflow centered; Fit = contain inside 135x240 with black padding.
  */
 fun computeTftScaledRect(

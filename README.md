@@ -216,6 +216,11 @@ No formal GitHub Release has been published yet. Until release signing is config
 
 ## Disclaimer and Licensing
 
-- AULA Device Studio is an independent, unofficial community project and is not affiliated with or endorsed by AULA.
+- AULA Device Studio is an independent, unofficial community project and is not affiliated with or endorsed by AULA without explicit authorization or brand endorsement.
 - Hardware compatibility varies by device model, firmware revision, USB OTG adapter, and connection mode. Use at your own risk.
-- **Repository License Status**: No `LICENSE` file is currently present at the root of this repository. Although `ref-aulatoolkit/` and private `.agent/` tooling are excluded from the public repository tree, removing `ref-aulatoolkit/` from Git tracking does **not** remove potential **GPL-3.0-or-later** obligations on Android Kotlin files previously adapted from [livvaa/AulaToolkit](https://github.com/livvaa/AulaToolkit) (`S75ProDriver.kt`, `S75ProProfile.kt`, `TftImageProcessor.kt`, and lighting constants in `LightingPanel.kt`). Historical upstream-derived code and applicable licensing obligations remain under review before any public release.
+
+### License
+
+- **License**: **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [`LICENSE`](LICENSE) for the full license text.
+- **Commercial Use & Redistribution**: Both individuals and organizations may use and commercialize this project under the terms of `GPL-3.0-or-later`. Any distribution of modified versions or derivative works covered by the GPL must provide the corresponding source code under the same license and preserve upstream copyright and modification notices.
+- **Attribution & Third-Party Notices**: Upstream attributions (`Livvaa / AulaToolkit`) and dependency notice statuses are documented in [`NOTICE`](NOTICE) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
