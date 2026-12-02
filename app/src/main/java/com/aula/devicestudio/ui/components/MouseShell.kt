@@ -1019,13 +1019,17 @@ fun DeviceHardwareSection(
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "Interface #${iface.index} (id=${iface.id}) · ${iface.classLabel}",
+                                            text = "Interface #${iface.index} (id=${iface.id}) · ${iface.classLabel} (${iface.interfaceClass}/${iface.interfaceSubclass}/${iface.interfaceProtocol})",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (isSelected) StudioColors.PrimaryLight else StudioColors.TextPrimary
+                                            color = if (isSelected) StudioColors.PrimaryLight else StudioColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                                         )
                                         if (isSelected) {
                                             Text(s.statusClaimed, fontSize = 11.sp, color = StudioColors.AccentGreen)
