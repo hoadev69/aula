@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AulaDeviceStudio"
+rootProject.name = "AULA-Android"
 include(":app")

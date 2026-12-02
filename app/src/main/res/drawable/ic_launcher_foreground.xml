@@ -4,10 +4,11 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Minimalist geometric 'A' strictly inside the 66dp adaptive safe zone -->
     <path
-        android:fillColor="#38BDF8"
-        android:pathData="M28,36h52c3.3,0 6,2.7 6,6v24c0,3.3 -2.7,6 -6,6H28c-3.3,0 -6,-2.7 -6,-6V42c0,-3.3 2.7,-6 6,-6z" />
+        android:fillColor="#F8FAFC"
+        android:pathData="M54,31L75,77L66,77L54,49.5L42,77L33,77Z" />
     <path
-        android:fillColor="#0F172A"
-        android:pathData="M30,44h8v6h-8zM42,44h8v6h-8zM54,44h8v6h-8zM66,44h12v6H66zM30,54h10v6H30zM44,54h20v6H44zM68,54h10v6H68z" />
+        android:fillColor="#22D3EE"
+        android:pathData="M43.5,61L64.5,61L61.5,68L46.5,68Z" />
 </vector>

@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.aula.devicestudio"
+    namespace = "io.github.hoadev69.aulaandroid"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.aula.devicestudio"
+        applicationId = "io.github.hoadev69.aulaandroid"
         minSdk = 24
         targetSdk = 34
         versionCode = 1

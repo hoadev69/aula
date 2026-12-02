@@ -138,7 +138,7 @@ jobs:
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
           TAG_LABEL="${{ steps.guard.outputs.tag_label }}"
           mkdir -p release-artifacts
-          OUT_APK="release-artifacts/AulaDeviceStudio-${TAG_LABEL}-release.apk"
+          OUT_APK="release-artifacts/AULA-Android-${TAG_LABEL}-release.apk"
           cp "$APK_PATH" "$OUT_APK"
           (cd release-artifacts && sha256sum "$(basename "$OUT_APK")" > "$(basename "$OUT_APK").sha256")
           echo "tag=$TAG_LABEL" >> "$GITHUB_OUTPUT"
@@ -146,7 +146,7 @@ jobs:
       - name: Upload signed Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AulaDeviceStudio-release-apk
+          name: AULA-Android-release-apk
           path: |
             release-artifacts/*.apk
             release-artifacts/*.sha256
@@ -167,7 +167,7 @@ jobs:
       - name: Download signed Release APK artifact
         uses: actions/download-artifact@v4
         with:
-          name: AulaDeviceStudio-release-apk
+          name: AULA-Android-release-apk
           path: release-artifacts
 
       - name: Verify SHA-256 checksum
@@ -186,6 +186,6 @@ jobs:
           gh release create "$TAG" \
             release-artifacts/*.apk \
             release-artifacts/*.sha256 \
-            --title "AULA Device Studio $TAG" \
+            --title "AULA Android $TAG" \
             --generate-notes \
             --verify-tag

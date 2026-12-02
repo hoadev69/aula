@@ -1,8 +1,10 @@
-# AULA Device Studio (Android)
+# AULA Android
 
-An independent, unofficial Android companion application for inspecting and configuring supported **AULA** peripherals over **Android USB Host (OTG)**.
+An independent, unofficial **Android companion app for AULA devices**, allowing inspection and configuration of supported AULA peripherals over **Android USB Host (OTG)**.
 
-> **Unofficial Community Project**: AULA Device Studio is not affiliated with, endorsed by, or sponsored by AULA. All product names, trademarks, and hardware identifiers belong to their respective owners.
+> **Unofficial Community Project**: AULA Android is not affiliated with, endorsed by, or sponsored by AULA. All product names, trademarks, and hardware identifiers belong to their respective owners.
+>
+> **Repository Notice**: Currently hosted at `hoadev69/aula` and planned to be renamed to `hoadev69/aula-android` in a future step.
 
 ---
 
@@ -24,12 +26,12 @@ An independent, unofficial Android companion application for inspecting and conf
 
 ## Project Overview
 
-AULA Device Studio brings peripheral configuration to Android phones, foldables, and tablets using the Android USB Host API—eliminating the need for a Windows PC when adjusting lighting, keymaps, macros, device settings, or the TFT screen on supported hardware.
+AULA Android brings peripheral configuration to Android phones, foldables, and tablets using the Android USB Host API—eliminating the need for a Windows PC when adjusting lighting, keymaps, macros, device settings, or the TFT screen on supported hardware.
 
 ### How It Differs from Desktop AULA Toolkit
 
-- **Platform & USB Stack**: Desktop [AulaToolkit](https://github.com/livvaa/AulaToolkit) runs on Electron/Node.js using `node-hid` (`nonExclusive: true` over OS HID APIs). Android does not expose raw `/dev/hidraw*` to unprivileged apps; AULA Device Studio is independently built in Kotlin + Jetpack Compose over `android.hardware.usb` (`UsbManager` / `UsbDeviceConnection`).
-- **Interface Ownership on Android**: Because Android's Linux kernel `usbhid` driver binds to HID Boot Keyboard (`Interface #0`), force-claiming `Interface #0` via `usbfs` detaches Android keyboard input. For the AULA S75 Pro USB Wired mode (`0x0C45:0x800A`), AULA Device Studio routes Feature Reports through **HID Interface #3** (`wIndex = 3`) so Android's native keyboard input remains active.
+- **Platform & USB Stack**: Desktop [AulaToolkit](https://github.com/livvaa/AulaToolkit) runs on Electron/Node.js using `node-hid` (`nonExclusive: true` over OS HID APIs). Android does not expose raw `/dev/hidraw*` to unprivileged apps; AULA Android is independently built in Kotlin + Jetpack Compose over `android.hardware.usb` (`UsbManager` / `UsbDeviceConnection`).
+- **Interface Ownership on Android**: Because Android's Linux kernel `usbhid` driver binds to HID Boot Keyboard (`Interface #0`), force-claiming `Interface #0` via `usbfs` detaches Android keyboard input. For the AULA S75 Pro USB Wired mode (`0x0C45:0x800A`), AULA Android routes Feature Reports through **HID Interface #3** (`wIndex = 3`) so Android's native keyboard input remains active.
 - **Mobile-First UX**: Includes Live Apply debouncing, automatic transport priority (`USB Wired > 2.4 GHz Dongle`), automatic clock synchronization, onboard state readback where supported, and Android Storage Access Framework (SAF) image/GIF picking for TFT screens.
 
 ---
@@ -162,7 +164,7 @@ flowchart TB
     USB --> Android
 ```
 
-- **Entry Point**: `MainActivity` (`com.aula.devicestudio.ui.MainActivity`) initializes `UsbHostManager`, `LiveApplyEngine`, `AutoClockSyncCoordinator`, `DeviceStateSyncCoordinator`, and `ConfigBackupManager`.
+- **Entry Point**: `MainActivity` (`io.github.hoadev69.aulaandroid.ui.MainActivity`) initializes `UsbHostManager`, `LiveApplyEngine`, `AutoClockSyncCoordinator`, `DeviceStateSyncCoordinator`, and `ConfigBackupManager`.
 - **Device Identification**: `DeviceRegistry` exposes verified drivers (`S75ProDriver`; `V9ProPlusStubDriver` has `verified = false` and is filtered out) and matches USB VID/PID rules.
 - **USB Transport & Policy**: `UsbHostManager` handles USB attach/detach/permission broadcasts, `UsbSelectionPolicy` enforces `USB > 2.4G` priority and Sidebar transport preservation, and `sendFeatureReport` / `receiveFeatureReport` / `transferSecondaryOutAndAck` execute transfers.
 - **Testing Architecture**: Pure-Kotlin JVM unit/regression suites validate `LiveApplyEngine`, `AutoClockSyncCoordinator`, `DeviceStateSyncCoordinator`, `S75ProProfile` encoding/decoding, `TftImageProcessor` rules, `UsbSelectionPolicy`, and Interface `#3` selection alongside Kotlin 2.0.20 PSI AST syntax checking.
@@ -175,24 +177,30 @@ flowchart TB
 
 - **Android Version**: Android 7.0+ (`minSdk 24`, tested on Android 15 / One UI 7)
 - **Hardware**: Android device with **USB Host (OTG)** support (`android.hardware.usb.host` required in `AndroidManifest.xml`)
-- **Application ID**: `com.aula.devicestudio` (`versionName 1.0.0`, `versionCode 1`)
+- **Application ID & Namespace**: `io.github.hoadev69.aulaandroid` (`versionName 1.0.0`, `versionCode 1`)
 
 ### Downloading the APK
 
-No formal GitHub Release has been published yet. Until release signing is configured and a version tag release is published, download the latest **Debug APK** (`AulaDeviceStudio-debug-apk`) from the **Android Debug APK Build** workflow artifacts in the repository's **GitHub Actions** tab.
+No formal GitHub Release has been published yet. Until release signing is configured and a version tag release is published, download the latest **Debug APK** (`AULA-Android-debug-apk`) from the **Android Debug APK Build** workflow artifacts in the repository's **GitHub Actions** tab.
+
+### Building from Source
+
+```bash
+./gradlew assembleDebug --stacktrace
+```
 
 ### Connecting Your Device
 
 1. Connect the **AULA S75 Pro** via USB-C OTG cable (or plug in the **2.4 GHz Dongle**).
 2. Grant the Android **USB Host permission** prompt when asked.
-3. If both the 2.4 GHz Dongle and USB Wired are connected, AULA Device Studio automatically prioritizes **USB Wired**.
+3. If both the 2.4 GHz Dongle and USB Wired are connected, AULA Android automatically prioritizes **USB Wired**.
 4. Unplugging the USB cable automatically falls back to the **2.4 GHz Dongle** if connected.
 
 ---
 
 ## Release Signing and CI/CD
 
-- **Debug Builds** (`.github/workflows/android-build.yml`): Runs `./gradlew assembleDebug --stacktrace` on pushes/PRs to `main` and manual dispatch, uploading `AulaDeviceStudio-debug-apk`.
+- **Debug Builds** (`.github/workflows/android-build.yml`): Runs `./gradlew assembleDebug --stacktrace` on pushes/PRs to `main` and manual dispatch, uploading `AULA-Android-debug-apk`.
 - **Release Builds** (`.github/workflows/android-release.yml`): Separates **signed APK build + `apksigner` verification** (`build` job) from **GitHub Release publishing** (`publish` job, bound to the `release` GitHub Environment). Triggered on `v*` SemVer tags on `main` or manual dispatch on `main` (which defaults to build-only unless `publish_release` is explicitly enabled with a valid `v*` SemVer tag). Requires four GitHub Actions Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). Builds fail immediately if secrets are missing and never fall back to debug signing. The repository owner must configure **Required reviewers** on the `release` environment in GitHub **Settings → Environments** to enforce manual approval.
 
 ---
@@ -216,7 +224,7 @@ No formal GitHub Release has been published yet. Until release signing is config
 
 ## Disclaimer and Licensing
 
-- AULA Device Studio is an independent, unofficial community project and is not affiliated with or endorsed by AULA without explicit authorization or brand endorsement.
+- AULA Android is an independent, unofficial community project and is not affiliated with or endorsed by AULA without explicit authorization or brand endorsement.
 - Hardware compatibility varies by device model, firmware revision, USB OTG adapter, and connection mode. Use at your own risk.
 
 ### License

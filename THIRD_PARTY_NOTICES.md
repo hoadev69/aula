@@ -18,10 +18,10 @@ The following PNG files in `app/src/main/assets/devices/` are byte-for-byte iden
 - `app/src/main/assets/devices/sc900.png`
 
 ### B. Adapted / Derived Kotlin Modules & Protocol Constants
-- `app/src/main/java/com/aula/devicestudio/protocol/s75pro/S75ProDriver.kt` — Adapted from `src/main/hid/drivers/aula04Driver.ts`.
-- `app/src/main/java/com/aula/devicestudio/protocol/s75pro/S75ProProfile.kt` — Packet builders, layout coordinates, keycode tables, lighting/bar modes, and screen frame encoders derived from `s75pro.ts`, `s75pro.layout.ts`, `aula04.ts`, `keycodes.ts`, `screenFrames.ts`, and `effectTracker.ts`.
-- `app/src/main/java/com/aula/devicestudio/protocol/s75pro/TftImageProcessor.kt` — `computeTftScaledRect` scaling math matching `src/renderer/src/media.ts` (`drawInto`).
-- `app/src/main/java/com/aula/devicestudio/ui/components/LightingPanel.kt` — `LIGHTING_SWATCHES` and `CAP` bitmask constants matching `ui.tsx` and `LightingPanel.tsx` (status: `NEEDS REVIEW` for data vs. code expression).
+- `app/src/main/java/io/github/hoadev69/aulaandroid/protocol/s75pro/S75ProDriver.kt` — Adapted from `src/main/hid/drivers/aula04Driver.ts`.
+- `app/src/main/java/io/github/hoadev69/aulaandroid/protocol/s75pro/S75ProProfile.kt` — Packet builders, layout coordinates, keycode tables, lighting/bar modes, and screen frame encoders derived from `s75pro.ts`, `s75pro.layout.ts`, `aula04.ts`, `keycodes.ts`, `screenFrames.ts`, and `effectTracker.ts`.
+- `app/src/main/java/io/github/hoadev69/aulaandroid/protocol/s75pro/TftImageProcessor.kt` — `computeTftScaledRect` scaling math matching `src/renderer/src/media.ts` (`drawInto`).
+- `app/src/main/java/io/github/hoadev69/aulaandroid/ui/components/LightingPanel.kt` — `LIGHTING_SWATCHES` and `CAP` bitmask constants matching `ui.tsx` and `LightingPanel.tsx` (status: `NEEDS REVIEW` for data vs. code expression).
 - Protocol/behavior reference notes only (Android code independently implemented): `UsbHostManager.kt` (`nextInput(300)` ACK timing), `ScreenPanel.kt`, `V9ProPlusStubDriver.kt`.
 
 ---
