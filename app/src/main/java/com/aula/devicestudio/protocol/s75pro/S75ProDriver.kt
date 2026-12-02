@@ -21,6 +21,7 @@ import com.aula.devicestudio.usb.UsbHostManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Driver đầy đủ cho bàn phím cơ AULA S75 Pro (giao thức `aula04`).
@@ -121,6 +122,19 @@ class S75ProDriver : DeviceDriver {
     }
 
     private val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+    private val screenUploadBusy = AtomicBoolean(false)
+
+    enum class ScreenUploadStage {
+        ACQUIRING_INTERFACE,
+        UPLOADING_CHUNKS,
+        WAITING_ACK,
+        FINALIZING
+    }
+
+    sealed class ScreenUploadResult {
+        data class Success(val chunks: Int) : ScreenUploadResult()
+        data class Failed(val reason: String, val cancelled: Boolean = false) : ScreenUploadResult()
+    }
 
     override fun readDeviceInfo(transport: UsbHostManager, linkRole: LinkRole): DeviceInfoResult {
         if (linkRole == LinkRole.DONGLE) {
@@ -680,29 +694,106 @@ class S75ProDriver : DeviceDriver {
         slot: Int = 1,
         linkRole: LinkRole = LinkRole.USB,
         isCancelled: () -> Boolean = { false },
-        onProgress: ((done: Int, total: Int) -> Unit)? = null
-    ): Boolean {
-        if (linkRole != LinkRole.USB) return false
-        if (frames.isEmpty() || frames.size > S75ProProfile.Screen.MAX_FRAMES) return false
-        val safeSlot = slot.coerceIn(1, 2)
-        val (data, chunks) = S75ProProfile.buildScreenImage(frames)
-        usbCmd(transport, S75ProProfile.Op.BEGIN)
-        usbCmd(transport, S75ProProfile.Op.SCREEN, b2 = safeSlot, count = chunks)
-        val chunkSize = S75ProProfile.Screen.CHUNK_SIZE
-        for (i in 0 until chunks) {
-            if (isCancelled() || Thread.currentThread().isInterrupted ||
-                transport.connectionState.value !is UsbConnectionState.Connected
-            ) {
-                usbCmd(transport, S75ProProfile.Op.END, readback = false)
-                return false
-            }
-            val start = i * chunkSize
-            val chunk = data.copyOfRange(start, start + chunkSize)
-            transport.transferInterrupt(chunk, timeoutMs = 800, readResponse = false, quiet = true)
-            onProgress?.invoke(i + 1, chunks)
-            Thread.sleep(10)
+        onStage: ((ScreenUploadStage) -> Unit)? = null,
+        onProgress: ((done: Int, total: Int, ackLatencyMs: Long) -> Unit)? = null
+    ): ScreenUploadResult {
+        if (linkRole != LinkRole.USB) {
+            return ScreenUploadResult.Failed("TFT upload requires USB Wired mode")
         }
-        usbCmd(transport, S75ProProfile.Op.END)
-        return true
+        if (frames.isEmpty() || frames.size > S75ProProfile.Screen.MAX_FRAMES) {
+            return ScreenUploadResult.Failed("Invalid frame count: ${frames.size}")
+        }
+        if (!screenUploadBusy.compareAndSet(false, true)) {
+            return ScreenUploadResult.Failed("Another TFT upload is already running")
+        }
+
+        try {
+            val connState = transport.connectionState.value as? UsbConnectionState.Connected
+                ?: return ScreenUploadResult.Failed("USB device is not connected")
+            val safeSlot = slot.coerceIn(1, 2)
+            val (data, chunks) = S75ProProfile.buildScreenImage(frames)
+
+            transport.log(
+                LogLevel.INFO,
+                "TFT Upload start: ${connState.device.vidHex}:${connState.device.pidHex} " +
+                    "mainIface=${connState.activeInterface.id} slot=$safeSlot frames=${frames.size} " +
+                    "payload=${data.size}B chunks=$chunks"
+            )
+
+            onStage?.invoke(ScreenUploadStage.ACQUIRING_INTERFACE)
+            val screenHandle = transport.acquireSecondaryOutInInterface()
+                ?: return ScreenUploadResult.Failed(
+                    "No dedicated screen HID interface (OUT+IN) available; aborted before BEGIN"
+                )
+
+            var began = false
+            try {
+                val beginRes = usbCmd(transport, S75ProProfile.Op.BEGIN)
+                if (beginRes == null) {
+                    return ScreenUploadResult.Failed("BEGIN (0x18) failed on main interface #${connState.activeInterface.id}")
+                }
+                began = true
+                transport.log(LogLevel.INFO, "TFT BEGIN (0x18) ok on mainIface=${connState.activeInterface.id}")
+
+                val screenRes = usbCmd(transport, S75ProProfile.Op.SCREEN, b2 = safeSlot, count = chunks)
+                if (screenRes == null) {
+                    return ScreenUploadResult.Failed("SCREEN (0x72) failed on main interface #${connState.activeInterface.id}")
+                }
+                transport.log(
+                    LogLevel.INFO,
+                    "TFT SCREEN (0x72 slot=$safeSlot chunks=$chunks) ok; streaming to screenIface=${screenHandle.interfaceId}"
+                )
+
+                val chunkSize = S75ProProfile.Screen.CHUNK_SIZE
+                for (i in 0 until chunks) {
+                    if (isCancelled() || Thread.currentThread().isInterrupted) {
+                        return ScreenUploadResult.Failed("Upload cancelled by user", cancelled = true)
+                    }
+                    if (transport.connectionState.value !is UsbConnectionState.Connected) {
+                        return ScreenUploadResult.Failed("USB disconnected during chunk ${i + 1}/$chunks")
+                    }
+
+                    onStage?.invoke(ScreenUploadStage.UPLOADING_CHUNKS)
+                    val start = i * chunkSize
+                    val chunk = data.copyOfRange(start, start + chunkSize)
+                    onStage?.invoke(ScreenUploadStage.WAITING_ACK)
+
+                    when (val tx = transport.transferSecondaryOutAndAck(chunk, writeTimeoutMs = 800, ackTimeoutMs = 300)) {
+                        is UsbHostManager.SecondaryTransferResult.Failure -> {
+                            transport.log(
+                                LogLevel.ERROR,
+                                "TFT chunk ${i + 1}/$chunks failed on screenIface=${screenHandle.interfaceId}: ${tx.reason}"
+                            )
+                            return ScreenUploadResult.Failed("Chunk ${i + 1}/$chunks: ${tx.reason}")
+                        }
+                        is UsbHostManager.SecondaryTransferResult.Success -> {
+                            if (i % 8 == 0 || i == chunks - 1) {
+                                transport.log(
+                                    LogLevel.INFO,
+                                    "TFT chunk ${i + 1}/$chunks ok (${tx.txBytes}B, ack=${tx.ackLatencyMs}ms)"
+                                )
+                            }
+                            onProgress?.invoke(i + 1, chunks, tx.ackLatencyMs)
+                        }
+                    }
+                }
+
+                onStage?.invoke(ScreenUploadStage.FINALIZING)
+                val endRes = usbCmd(transport, S75ProProfile.Op.END)
+                began = false
+                if (endRes == null) {
+                    return ScreenUploadResult.Failed("END (0x02) failed on main interface #${connState.activeInterface.id}")
+                }
+                transport.log(LogLevel.INFO, "TFT Upload completed ($chunks chunks, slot=$safeSlot)")
+                return ScreenUploadResult.Success(chunks)
+            } finally {
+                if (began && transport.connectionState.value is UsbConnectionState.Connected) {
+                    runCatching { usbCmd(transport, S75ProProfile.Op.END, readback = false) }
+                }
+                transport.releaseSecondaryInterface()
+            }
+        } finally {
+            screenUploadBusy.set(false)
+        }
     }
 }

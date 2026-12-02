@@ -409,7 +409,7 @@ fun ScreenPanel(
                                 onSetBusy(true)
                                 uploadJob = scope.launch {
                                     try {
-                                        val ok = withContext(Dispatchers.IO) {
+                                        val result = withContext(Dispatchers.IO) {
                                             val screenFrames = if (framesToEncode.isNotEmpty()) {
                                                 framesToEncode.map { f ->
                                                     bitmapToScreenFrame(f.bitmap, coverMode = cover, delayMs = f.delayMs)
@@ -422,19 +422,33 @@ fun ScreenPanel(
                                                 frames = screenFrames,
                                                 slot = targetSlot,
                                                 linkRole = linkRole,
-                                                isCancelled = { uploadCancelled }
-                                            ) { done, total ->
+                                                isCancelled = { uploadCancelled },
+                                                onStage = { stage ->
+                                                    when (stage) {
+                                                        S75ProDriver.ScreenUploadStage.ACQUIRING_INTERFACE ->
+                                                            uploadStatusText = s.screenStageAcquiring
+                                                        S75ProDriver.ScreenUploadStage.WAITING_ACK ->
+                                                            if (uploadProgress <= 0f) uploadStatusText = s.screenStageWaitingAck
+                                                        S75ProDriver.ScreenUploadStage.FINALIZING ->
+                                                            uploadStatusText = s.screenStageFinalizing
+                                                        S75ProDriver.ScreenUploadStage.UPLOADING_CHUNKS -> Unit
+                                                    }
+                                                }
+                                            ) { done, total, _ ->
                                                 val p = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
                                                 uploadProgress = p
                                                 uploadStatusText = fmtProgress(done, total, (p * 100).toInt())
                                             }
                                         }
-                                        if (ok) {
-                                            uploadedSlot = targetSlot
-                                            usbHostManager.log(LogLevel.INFO, "TFT screen uploaded to Slot $targetSlot")
-                                        } else {
-                                            uploadError = s.toastErrorFmt("TFT upload aborted or disconnected")
-                                            usbHostManager.log(LogLevel.WARN, "TFT screen upload aborted or disconnected")
+                                        when (result) {
+                                            is S75ProDriver.ScreenUploadResult.Success -> {
+                                                uploadedSlot = targetSlot
+                                                usbHostManager.log(LogLevel.INFO, "TFT screen uploaded to Slot $targetSlot (${result.chunks} chunks)")
+                                            }
+                                            is S75ProDriver.ScreenUploadResult.Failed -> {
+                                                uploadError = s.toastErrorFmt(result.reason)
+                                                usbHostManager.log(LogLevel.WARN, "TFT upload failed: ${result.reason}")
+                                            }
                                         }
                                     } catch (e: Exception) {
                                         uploadError = s.toastErrorFmt(e.message ?: "")

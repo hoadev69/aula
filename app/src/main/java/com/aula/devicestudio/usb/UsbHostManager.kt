@@ -156,7 +156,33 @@ class UsbHostManager(private val context: Context) {
     private var claimedInterface: UsbInterface? = null
     private var outEndpoint: UsbEndpoint? = null
     private var inEndpoint: UsbEndpoint? = null
+
+    // Secondary HID interface dedicated to bulk/interrupt screen transfers (separate from MI_00)
+    private var secondaryInterface: UsbInterface? = null
+    private var secondaryOutEndpoint: UsbEndpoint? = null
+    private var secondaryInEndpoint: UsbEndpoint? = null
     private var receiversRegistered = false
+
+    data class SecondaryInterfaceHandle(
+        val interfaceIndex: Int,
+        val interfaceId: Int,
+        val outEndpointAddress: Int,
+        val inEndpointAddress: Int
+    )
+
+    sealed class SecondaryTransferResult {
+        data class Success(
+            val txBytes: Int,
+            val rxBytes: ByteArray,
+            val ackLatencyMs: Long
+        ) : SecondaryTransferResult()
+
+        data class Failure(
+            val reason: String,
+            val timedOut: Boolean = false,
+            val disconnected: Boolean = false
+        ) : SecondaryTransferResult()
+    }
 
     // Devices whose permission was denied; auto-connect will not re-prompt until the user acts (Rescan / click).
     private val deniedDeviceIds = mutableSetOf<Int>()
@@ -420,6 +446,7 @@ class UsbHostManager(private val context: Context) {
     }
 
     private fun closeInternal() {
+        releaseSecondaryInterfaceInternal()
         val conn = connection
         val iface = claimedInterface
         if (conn != null && iface != null) runCatching { conn.releaseInterface(iface) }
@@ -429,6 +456,123 @@ class UsbHostManager(private val context: Context) {
         inEndpoint = null
         connection = null
         activeDevice = null
+    }
+
+    private fun releaseSecondaryInterfaceInternal() {
+        val conn = connection
+        val sec = secondaryInterface
+        if (conn != null && sec != null) runCatching { conn.releaseInterface(sec) }
+        secondaryInterface = null
+        secondaryOutEndpoint = null
+        secondaryInEndpoint = null
+    }
+
+    /**
+     * Claims a secondary HID interface (separate from main MI_00) that exposes both OUT and IN
+     * endpoints for 4096-byte TFT screen transfers, excluding Boot Keyboard/Mouse interfaces.
+     */
+    fun acquireSecondaryOutInInterface(): SecondaryInterfaceHandle? {
+        synchronized(transferLock) {
+            val conn = connection ?: return null
+            val device = activeDevice ?: return null
+            val mainIface = claimedInterface ?: return null
+            releaseSecondaryInterfaceInternal()
+
+            val candidates = mutableListOf<Triple<Int, UsbInterface, Pair<UsbEndpoint, UsbEndpoint>>>()
+            for (idx in 0 until device.interfaceCount) {
+                val iface = device.getInterface(idx)
+                if (iface.id == mainIface.id) continue
+                val isBootHid = iface.interfaceClass == UsbConstants.USB_CLASS_HID &&
+                    iface.interfaceSubclass == 1 &&
+                    (iface.interfaceProtocol == 1 || iface.interfaceProtocol == 2)
+                if (isBootHid) continue
+
+                val epOut = findEndpoint(iface, UsbConstants.USB_DIR_OUT) ?: continue
+                val epIn = findEndpoint(iface, UsbConstants.USB_DIR_IN) ?: continue
+                candidates.add(Triple(idx, iface, epOut to epIn))
+            }
+
+            if (candidates.isEmpty()) {
+                log(LogLevel.ERROR, "Không tìm thấy interface phụ (OUT+IN) tách biệt khỏi main #${mainIface.id}.")
+                return null
+            }
+
+            // Prefer vendor-specific or higher OUT maxPacketSize / later HID collection
+            val sorted = candidates.sortedWith(
+                compareByDescending<Triple<Int, UsbInterface, Pair<UsbEndpoint, UsbEndpoint>>> {
+                    it.second.interfaceClass == UsbConstants.USB_CLASS_VENDOR_SPEC
+                }.thenByDescending { it.third.first.maxPacketSize }
+                    .thenByDescending { it.first }
+            )
+
+            for ((idx, iface, eps) in sorted) {
+                val (epOut, epIn) = eps
+                if (conn.claimInterface(iface, true)) {
+                    secondaryInterface = iface
+                    secondaryOutEndpoint = epOut
+                    secondaryInEndpoint = epIn
+                    log(
+                        LogLevel.INFO,
+                        "Screen interface acquired: #$idx (id=${iface.id}, OUT=0x%02X, IN=0x%02X, mainId=${mainIface.id})"
+                            .format(epOut.address, epIn.address)
+                    )
+                    return SecondaryInterfaceHandle(idx, iface.id, epOut.address, epIn.address)
+                }
+            }
+
+            log(LogLevel.ERROR, "claimInterface thất bại trên toàn bộ ${sorted.size} screen candidate.")
+            return null
+        }
+    }
+
+    fun releaseSecondaryInterface() {
+        synchronized(transferLock) {
+            val hadSec = secondaryInterface != null
+            releaseSecondaryInterfaceInternal()
+            if (hadSec) log(LogLevel.INFO, "Screen interface released.")
+        }
+    }
+
+    /**
+     * Writes an exact 4096-byte screen chunk on the secondary interface OUT endpoint (no EP0 fallback)
+     * and waits for the IN ACK within [ackTimeoutMs] (mirrors aula04Driver.ts nextInput(300)).
+     */
+    fun transferSecondaryOutAndAck(
+        outData: ByteArray,
+        writeTimeoutMs: Int = 800,
+        ackTimeoutMs: Int = 300
+    ): SecondaryTransferResult {
+        synchronized(transferLock) {
+            val conn = connection ?: return SecondaryTransferResult.Failure("USB disconnected", disconnected = true)
+            if (secondaryInterface == null) {
+                return SecondaryTransferResult.Failure("Screen interface not claimed")
+            }
+            val epOut = secondaryOutEndpoint
+                ?: return SecondaryTransferResult.Failure("Screen OUT endpoint missing")
+            val epIn = secondaryInEndpoint
+                ?: return SecondaryTransferResult.Failure("Screen IN endpoint missing")
+
+            val sent = conn.bulkTransfer(epOut, outData, outData.size, writeTimeoutMs)
+            if (sent < 0) {
+                return SecondaryTransferResult.Failure("Screen OUT write failed (ret=$sent)")
+            }
+
+            val rxBuf = ByteArray(epIn.maxPacketSize.coerceAtLeast(64))
+            val t0 = System.nanoTime()
+            val rxLen = conn.bulkTransfer(epIn, rxBuf, rxBuf.size, ackTimeoutMs)
+            val latencyMs = (System.nanoTime() - t0) / 1_000_000L
+            if (rxLen < 0) {
+                return SecondaryTransferResult.Failure(
+                    reason = "Screen chunk ACK timeout (${ackTimeoutMs}ms)",
+                    timedOut = true
+                )
+            }
+            return SecondaryTransferResult.Success(
+                txBytes = sent,
+                rxBytes = rxBuf.copyOf(rxLen),
+                ackLatencyMs = latencyMs
+            )
+        }
     }
 
     fun sendFeatureReport(

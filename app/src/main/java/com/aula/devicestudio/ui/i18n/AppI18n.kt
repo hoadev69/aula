@@ -377,6 +377,9 @@ class AppStrings {
     lateinit var screenBrightnessUnsupported: String
     lateinit var screenInvalidImageErr: String
     lateinit var screenPreparingFrame: String
+    lateinit var screenStageAcquiring: String
+    lateinit var screenStageWaitingAck: String
+    lateinit var screenStageFinalizing: String
     lateinit var screenUploadingProgressFmt: (Int, Int, Int) -> String
     lateinit var screenChooseMediaBtn: String
     lateinit var screenChooseMediaNotice: String
@@ -910,6 +913,9 @@ val EnStrings = AppStrings().apply {
     screenBrightnessUnsupported = "TFT brightness control is not exposed by the S75 Pro aula04 protocol"
     screenInvalidImageErr = "Unable to decode selected image or GIF"
     screenPreparingFrame = "Preparing 135×240 RGB565 frame…"
+    screenStageAcquiring = "Acquiring dedicated screen USB interface…"
+    screenStageWaitingAck = "Waiting for keyboard chunk ACK…"
+    screenStageFinalizing = "Finalizing TFT transfer (END 0x02)…"
     screenUploadingProgressFmt = { done, total, pct -> "Uploading: %d / %d chunks (%d%%)".format(done, total, pct) }
     screenChooseMediaBtn = "Choose Image / GIF"
     screenChooseMediaNotice = "Image/GIF media decoder will be connected in the Screen Media phase."
@@ -1352,6 +1358,9 @@ val ViStrings = AppStrings().apply {
     screenBrightnessUnsupported = "Giao thức aula04 của S75 Pro không hỗ trợ chỉnh độ sáng TFT riêng"
     screenInvalidImageErr = "Không thể giải mã tệp ảnh hoặc GIF đã chọn"
     screenPreparingFrame = "Đang tạo khung hình 135×240 RGB565…"
+    screenStageAcquiring = "Đang mở interface USB riêng cho màn hình…"
+    screenStageWaitingAck = "Đang chờ ACK từ bàn phím…"
+    screenStageFinalizing = "Đang hoàn tất truyền TFT (END 0x02)…"
     screenUploadingProgressFmt = { done, total, pct -> "Đang truyền: %d / %d gói (%d%%)".format(done, total, pct) }
     screenChooseMediaBtn = "Chọn Ảnh / GIF"
     screenChooseMediaNotice = "Bộ giải mã tệp ảnh/GIF sẽ được nối ở giai đoạn Screen Media."
