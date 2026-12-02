@@ -42,7 +42,9 @@ AULA Device Studio brings peripheral configuration to Android phones, foldables,
 
 ### Local Reference Material (`ref-aulatoolkit/`)
 
-The `ref-aulatoolkit/` directory is **tracked in Git (172 files)** in this repository as an unchanged upstream reference copy of [livvaa/AulaToolkit](https://github.com/livvaa/AulaToolkit) (`Copyright (C) 2026 Livvaa`, licensed under **GPL-3.0-or-later**; see `ref-aulatoolkit/LICENSE`):
+The `ref-aulatoolkit/` directory is used locally as an upstream protocol reference from [livvaa/AulaToolkit](https://github.com/livvaa/AulaToolkit) (`Copyright (C) 2026 Livvaa`, **GPL-3.0-or-later**). Both `ref-aulatoolkit/` and private local agent tooling (`.agent/`) are excluded from the public GitHub repository via `.gitignore` and are not distributed in the public tree.
+
+Reference modules consulted during development:
 
 - `src/shared/protocols/aula04.ts` — `aula04` command opcodes, packet encoding, and 2.4 GHz dongle framing.
 - `src/shared/models/s75pro.ts` & `src/shared/models/s75pro.layout.ts` — S75 Pro VID/PID rules, 80-key matrix, lighting modes, side bar modes, settings, and TFT dimensions (`135×240`).
@@ -216,4 +218,4 @@ No formal GitHub Release has been published yet. Until release signing is config
 
 - AULA Device Studio is an independent, unofficial community project and is not affiliated with or endorsed by AULA.
 - Hardware compatibility varies by device model, firmware revision, USB OTG adapter, and connection mode. Use at your own risk.
-- **Repository License Status**: No `LICENSE` file is currently present at the root of this repository. Because this repository redistributes `ref-aulatoolkit/` (**172 tracked files**, `Copyright (C) 2026 Livvaa`, **GPL-3.0-or-later** in [`ref-aulatoolkit/LICENSE`](ref-aulatoolkit/LICENSE)) and includes Kotlin modules adapted from it (`S75ProDriver.kt`, `S75ProProfile.kt`, `TftImageProcessor.kt`, and lighting constants in `LightingPanel.kt`), public binary/source redistribution is **not legally cleared** until the repository owner either adds a compatible root `LICENSE` (**GPL-3.0-or-later**) with full GPL-3.0 attribution/modification notices or removes/replaces all GPL-3.0-derived code.
+- **Repository License Status**: No `LICENSE` file is currently present at the root of this repository. Although `ref-aulatoolkit/` and private `.agent/` tooling are excluded from the public repository tree, removing `ref-aulatoolkit/` from Git tracking does **not** remove potential **GPL-3.0-or-later** obligations on Android Kotlin files previously adapted from [livvaa/AulaToolkit](https://github.com/livvaa/AulaToolkit) (`S75ProDriver.kt`, `S75ProProfile.kt`, `TftImageProcessor.kt`, and lighting constants in `LightingPanel.kt`). Historical upstream-derived code and applicable licensing obligations remain under review before any public release.
