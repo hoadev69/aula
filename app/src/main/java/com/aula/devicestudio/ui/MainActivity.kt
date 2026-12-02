@@ -466,11 +466,22 @@ private fun AulaDeviceStudioAppShell(
                         onSelectDevice = { drv ->
                             selectedDriver = drv
                             destination = AppDestination.DEVICE
-                            val matchingUsb = discoveredDevices.firstOrNull {
-                                it.matchedDriver?.profile?.id == drv.profile.id
+                            val targetDeviceId = com.aula.devicestudio.usb.selectSidebarTargetDeviceId(
+                                activeDriverId = connectedState?.device?.matchedDriver?.profile?.id,
+                                clickedDriverId = drv.profile.id,
+                                candidates = discoveredDevices.map {
+                                    com.aula.devicestudio.usb.UsbCandidate(
+                                        deviceId = it.device.deviceId,
+                                        driverId = it.matchedDriver?.profile?.id,
+                                        linkRole = it.linkRole,
+                                    )
+                                },
+                            )
+                            val targetUsb = targetDeviceId?.let { id ->
+                                discoveredDevices.firstOrNull { it.device.deviceId == id }
                             }
-                            if (matchingUsb != null && connectedState?.device?.device?.deviceId != matchingUsb.device.deviceId) {
-                                usbHostManager.connectToDevice(matchingUsb.device)
+                            if (targetUsb != null && connectedState?.device?.device?.deviceId != targetUsb.device.deviceId) {
+                                usbHostManager.connectToDevice(targetUsb.device)
                             }
                         },
                         onRescanUsb = { usbHostManager.scanAndConnect(userInitiated = true) }
