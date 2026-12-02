@@ -31,8 +31,8 @@ object S75ProProfile {
         kind = DeviceKind.KEYBOARD,
         protocolName = "aula04",
         usbIds = listOf(
-            // USB wired: MI_00, 64-byte feature reports (reportId = 0)
-            UsbDeviceMatch(vendorId = 0x0C45, productId = 0x800A, role = LinkRole.USB, preferredInterface = 0, reportSize = 64),
+            // USB wired: MI_03 (HID 3/0/0), 64-byte feature reports (reportId = 0); keeps MI_00 Boot Keyboard unclaimed
+            UsbDeviceMatch(vendorId = 0x0C45, productId = 0x800A, role = LinkRole.USB, preferredInterface = 3, reportSize = 64),
             // 2.4G dongle: MI_03, 32-byte output/input reports
             UsbDeviceMatch(vendorId = 0x0C45, productId = 0xFEFE, role = LinkRole.DONGLE, preferredInterface = 3, reportSize = 32),
             // Alternate 2.4G dongle revision
