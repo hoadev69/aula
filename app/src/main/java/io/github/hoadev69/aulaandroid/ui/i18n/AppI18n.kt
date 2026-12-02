@@ -606,7 +606,7 @@ private val EN_DYNAMIC_MAP = mapOf(
 
 val EnStrings = AppStrings().apply {
     lang = AppLanguage.EN
-    appTitle = "Device Studio"
+    appTitle = "Android"
     headerWorking = "Working…"
     headerRescan = "Rescan"
     headerLogs = "Logs"
@@ -642,7 +642,7 @@ val EnStrings = AppStrings().apply {
     sidebarUsbOtgCount = { n -> "$n USB OTG attached" }
     sidebarToggleTooltip = "Toggle Sidebar"
 
-    homeSuiteSubtitle = "AULA PERIPHERAL SUITE · SAMSUNG DEX"
+    homeSuiteSubtitle = "AULA PERIPHERAL SUITE"
     greetNight = "Good night"
     greetMorning = "Good morning"
     greetAfternoon = "Good afternoon"
@@ -1051,7 +1051,7 @@ val EnStrings = AppStrings().apply {
 
 val ViStrings = AppStrings().apply {
     lang = AppLanguage.VI
-    appTitle = "Device Studio"
+    appTitle = "Android"
     headerWorking = "Đang xử lý…"
     headerRescan = "Quét lại"
     headerLogs = "Nhật ký"
@@ -1087,7 +1087,7 @@ val ViStrings = AppStrings().apply {
     sidebarUsbOtgCount = { n -> "$n thiết bị USB OTG đang cắm" }
     sidebarToggleTooltip = "Thu gọn / Mở rộng thanh bên"
 
-    homeSuiteSubtitle = "BỘ ĐIỀU KHIỂN THIẾT BỊ AULA · SAMSUNG DEX"
+    homeSuiteSubtitle = "BỘ ĐIỀU KHIỂN THIẾT BỊ AULA"
     greetNight = "Chúc ngủ ngon"
     greetMorning = "Chào buổi sáng"
     greetAfternoon = "Chào buổi chiều"
