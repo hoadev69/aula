@@ -42,7 +42,7 @@ AULA Device Studio brings peripheral configuration to Android phones, foldables,
 
 ### Local Reference Material (`ref-aulatoolkit/`)
 
-The local `ref-aulatoolkit/` directory (gitignored) is used strictly for protocol and device behavior verification:
+The `ref-aulatoolkit/` directory is **tracked in Git (172 files)** in this repository as an unchanged upstream reference copy of [livvaa/AulaToolkit](https://github.com/livvaa/AulaToolkit) (`Copyright (C) 2026 Livvaa`, licensed under **GPL-3.0-or-later**; see `ref-aulatoolkit/LICENSE`):
 
 - `src/shared/protocols/aula04.ts` — `aula04` command opcodes, packet encoding, and 2.4 GHz dongle framing.
 - `src/shared/models/s75pro.ts` & `src/shared/models/s75pro.layout.ts` — S75 Pro VID/PID rules, 80-key matrix, lighting modes, side bar modes, settings, and TFT dimensions (`135×240`).
@@ -50,11 +50,15 @@ The local `ref-aulatoolkit/` directory (gitignored) is used strictly for protoco
 - `src/shared/screenFrames.ts`, `src/shared/keycodes.ts`, `src/shared/effectTracker.ts` — RGB565 image framing, HID keycodes, and effect tracking semantics.
 - `src/shared/models/sc900.ts`, `src/shared/models/sc390.ts` — Referenced only as documentation notes inside `V9ProPlusStubDriver`.
 
-### Independently Implemented in Android
+### Code Provenance (Original Android vs. Upstream-Derived)
 
-- Jetpack Compose Material 3 UI (`MainActivity`, `HomeScreen`, `Sidebar`, `KeyboardShell`, `KeyboardView`, `LightingPanel`, `KeysMacroPanel`, `ScreenPanel`, `SettingsBackupPanel`, `MouseShell`).
-- Android USB Host transport (`UsbHostManager`) and pure-Kotlin transport priority policy (`UsbSelectionPolicy`).
-- `LiveApplyEngine`, `AutoClockSyncCoordinator`, `DeviceStateSyncCoordinator`, `TftImageProcessor`, and `ConfigBackupManager`.
+- **Independently Implemented in Android**:
+  - Jetpack Compose Material 3 UI (`MainActivity`, `HomeScreen`, `Sidebar`, `KeyboardShell`, `KeyboardView`, `KeysMacroPanel`, `ScreenPanel`, `SettingsBackupPanel`, `MouseShell`, `FoundationWidgets`, `TopActionBar`, `AppI18n`, `StudioState`, `Theme`).
+  - Android USB Host transport (`UsbHostManager`), transport selection policy (`UsbSelectionPolicy`), `DeviceRegistry`, `DeviceDriver`, `LiveApplyEngine`, `AutoClockSyncCoordinator`, `DeviceStateSyncCoordinator`, `ConfigBackupManager`, and `V9ProPlusStubDriver`.
+- **Adapted / Derived from `ref-aulatoolkit/` (GPL-3.0-or-later)**:
+  - `S75ProDriver.kt` — Protocol sequencing, retry handling, `0xF5` readback, and TFT chunk/ACK flow adapted from `aula04Driver.ts`.
+  - `S75ProProfile.kt` — Packet encoders, S75 Pro 80-key layout geometry, HID keycode tables, lighting/bar modes, and RGB565 frame header/data builders derived from `s75pro.ts`, `s75pro.layout.ts`, `aula04.ts`, `keycodes.ts`, and `screenFrames.ts`.
+  - `TftImageProcessor.kt` (`computeTftScaledRect`) and `LightingPanel.kt` (`LIGHTING_SWATCHES`, `CAP` bitmask) — Scaling math and UI preset/capability constants matching `media.ts`, `ui.tsx`, and `LightingPanel.tsx`.
 
 ---
 
@@ -187,7 +191,7 @@ No formal GitHub Release has been published yet. Until release signing is config
 ## Release Signing and CI/CD
 
 - **Debug Builds** (`.github/workflows/android-build.yml`): Runs `./gradlew assembleDebug --stacktrace` on pushes/PRs to `main` and manual dispatch, uploading `AulaDeviceStudio-debug-apk`.
-- **Release Builds** (`.github/workflows/android-release.yml`): Triggered on `v*` tags or manual dispatch. Requires four GitHub Actions Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). Builds fail immediately if secrets are missing and never fall back to debug signing.
+- **Release Builds** (`.github/workflows/android-release.yml`): Separates **signed APK build + `apksigner` verification** (`build` job) from **GitHub Release publishing** (`publish` job, bound to the `release` GitHub Environment). Triggered on `v*` SemVer tags on `main` or manual dispatch on `main` (which defaults to build-only unless `publish_release` is explicitly enabled with a valid `v*` SemVer tag). Requires four GitHub Actions Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). Builds fail immediately if secrets are missing and never fall back to debug signing. The repository owner must configure **Required reviewers** on the `release` environment in GitHub **Settings → Environments** to enforce manual approval.
 
 ---
 
@@ -212,4 +216,4 @@ No formal GitHub Release has been published yet. Until release signing is config
 
 - AULA Device Studio is an independent, unofficial community project and is not affiliated with or endorsed by AULA.
 - Hardware compatibility varies by device model, firmware revision, USB OTG adapter, and connection mode. Use at your own risk.
-- **Repository License**: No `LICENSE` file is currently present in this repository. Please refer to the repository owner before redistributing builds or source code. Reference material in `ref-aulatoolkit/` is licensed under **GPL-3.0** (`ref-aulatoolkit/LICENSE`).
+- **Repository License Status**: No `LICENSE` file is currently present at the root of this repository. Because this repository redistributes `ref-aulatoolkit/` (**172 tracked files**, `Copyright (C) 2026 Livvaa`, **GPL-3.0-or-later** in [`ref-aulatoolkit/LICENSE`](ref-aulatoolkit/LICENSE)) and includes Kotlin modules adapted from it (`S75ProDriver.kt`, `S75ProProfile.kt`, `TftImageProcessor.kt`, and lighting constants in `LightingPanel.kt`), public binary/source redistribution is **not legally cleared** until the repository owner either adds a compatible root `LICENSE` (**GPL-3.0-or-later**) with full GPL-3.0 attribution/modification notices or removes/replaces all GPL-3.0-derived code.
