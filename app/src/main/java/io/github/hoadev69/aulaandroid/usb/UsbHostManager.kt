@@ -420,22 +420,25 @@ class UsbHostManager(private val context: Context) {
         }
 
         val preferredId = summary.matchedUsbRule?.preferredInterface
-        val bestIdx = when {
-            preferredId != null -> {
-                val byId = summary.interfaces.indexOfFirst { it.id == preferredId || it.index == preferredId }
-                if (byId >= 0) byId else summary.interfaces.indexOfFirst { it.isLikelyConfigInterface }.coerceAtLeast(0)
-            }
-            else -> {
-                summary.interfaces.indexOfFirst { it.isLikelyConfigInterface }.let { if (it >= 0) it else 0 }
-            }
-        }
+        val bestIdx = selectConfigInterfaceIndex(
+            interfaces = summary.interfaces.map {
+                UsbInterfaceCandidate(it.index, it.id, it.isLikelyConfigInterface)
+            },
+            preferredInterfaceId = preferredId
+        )
 
-        if (selectInterface(bestIdx)) {
+        if (bestIdx >= 0 && selectInterface(bestIdx)) {
             fallbackDeviceId = null
         } else {
+            if (bestIdx < 0) {
+                log(LogLevel.ERROR, "Không tìm thấy USB config interface hợp lệ (đã loại trừ Boot Keyboard/Mouse).")
+            }
             synchronized(transferLock) { closeInternal() }
             if (!restoreFallbackIfPresent()) {
-                _connectionState.value = UsbConnectionState.Failed(summary, "Could not claim USB interface")
+                _connectionState.value = UsbConnectionState.Failed(
+                    summary,
+                    if (bestIdx < 0) "No valid vendor/HID config interface found" else "Could not claim USB interface"
+                )
             }
         }
     }
@@ -956,14 +959,13 @@ class UsbHostManager(private val context: Context) {
         index: Int,
         iface: UsbInterface,
         endpoints: List<UsbEndpointInfo>
-    ): Boolean {
-        if (iface.interfaceClass == UsbConstants.USB_CLASS_VENDOR_SPEC) return true
-        if (iface.interfaceClass != UsbConstants.USB_CLASS_HID) return false
-        val isBootKeyboard = iface.interfaceSubclass == 1 && iface.interfaceProtocol == 1
-        if (isBootKeyboard) return false
-        val hasOut = endpoints.any { it.direction == UsbConstants.USB_DIR_OUT }
-        return index >= 1 || hasOut || (iface.interfaceSubclass == 0 && iface.interfaceProtocol == 0)
-    }
+    ): Boolean = isLikelyConfigInterfaceDescriptor(
+        index = index,
+        interfaceClass = iface.interfaceClass,
+        interfaceSubclass = iface.interfaceSubclass,
+        interfaceProtocol = iface.interfaceProtocol,
+        hasOutEndpoint = endpoints.any { it.direction == UsbConstants.USB_DIR_OUT }
+    )
 
     private fun findEndpoint(usbInterface: UsbInterface, direction: Int): UsbEndpoint? {
         var fallback: UsbEndpoint? = null

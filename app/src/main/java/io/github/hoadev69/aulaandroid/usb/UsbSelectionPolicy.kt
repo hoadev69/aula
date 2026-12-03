@@ -92,6 +92,48 @@ fun planUsbScan(
  * - If [activeDriverId] already matches [clickedDriverId], returns null (keep current active transport!).
  * - Otherwise picks the highest-priority discovered candidate (USB > Dongle) for [clickedDriverId].
  */
+private const val USB_CLASS_HID_CONST = 3
+private const val USB_CLASS_VENDOR_SPEC_CONST = 255
+
+data class UsbInterfaceCandidate(
+    val index: Int,
+    val id: Int,
+    val isLikelyConfig: Boolean
+)
+
+/**
+ * Identifies vendor/HID config interfaces while excluding Boot Keyboard (3/1/1) and Boot Mouse (3/1/2).
+ */
+fun isLikelyConfigInterfaceDescriptor(
+    index: Int,
+    interfaceClass: Int,
+    interfaceSubclass: Int,
+    interfaceProtocol: Int,
+    hasOutEndpoint: Boolean
+): Boolean {
+    if (interfaceClass == USB_CLASS_VENDOR_SPEC_CONST) return true
+    if (interfaceClass != USB_CLASS_HID_CONST) return false
+    val isBootHid = interfaceSubclass == 1 && (interfaceProtocol == 1 || interfaceProtocol == 2)
+    if (isBootHid) return false
+    return index >= 1 || hasOutEndpoint || (interfaceSubclass == 0 && interfaceProtocol == 0)
+}
+
+/**
+ * Selects the best config interface index, or -1 if none is valid (never falls back to #0 blindly).
+ */
+fun selectConfigInterfaceIndex(
+    interfaces: List<UsbInterfaceCandidate>,
+    preferredInterfaceId: Int?
+): Int {
+    if (preferredInterfaceId != null) {
+        val byId = interfaces.indexOfFirst {
+            (it.id == preferredInterfaceId || it.index == preferredInterfaceId) && it.isLikelyConfig
+        }
+        if (byId >= 0) return byId
+    }
+    return interfaces.indexOfFirst { it.isLikelyConfig }
+}
+
 fun selectSidebarTargetDeviceId(
     activeDriverId: String?,
     clickedDriverId: String,
