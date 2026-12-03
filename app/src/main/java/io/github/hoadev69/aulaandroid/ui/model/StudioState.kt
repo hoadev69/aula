@@ -143,6 +143,8 @@ data class MouseButtonSlot(
 
 data class MouseUiDraftState(
     val dpiStages: List<Int> = listOf(400, 800, 1600, 2400, 3200, 6400),
+    val dpiYDpis: List<Int> = listOf(400, 800, 1600, 2400, 3200, 6400),
+    val dpiXyLocks: List<Boolean> = List(6) { true },
     val dpiColors: List<Triple<Int, Int, Int>> = listOf(
         Triple(239, 68, 68),
         Triple(59, 130, 246),
@@ -154,6 +156,8 @@ data class MouseUiDraftState(
     val activeDpiStage: Int = 1,
     val dpiStageCount: Int = 4,
     val dpiLedMode: Int = 1, // 0=Off, 1=Steady, 2=Breathing
+    val dpiLedBrightness: Int = 2, // 0..2
+    val dpiLedSpeed: Int = 1, // 0..2
     val selectedButtonSlot: Int? = 1,
     val buttonAssignments: Map<Int, String> = emptyMap(),
     val pollingRateHz: Int = 1000,
@@ -162,6 +166,11 @@ data class MouseUiDraftState(
     val motionSync: Boolean = true,
     val angleSnapping: Boolean = false,
     val rippleControl: Boolean = false,
+    val sensorRotation: Int = 0,
+    val mouseLedIndex: Int = 1,
+    val mouseLedBrightness: Int = 4,
+    val mouseLedSpeed: Int = 2,
+    val mouseLedColorful: Boolean = true,
     val clickDebounceMs: Int = 4,
     val sleepSeconds: Int = 300,
     val receiverLedMode: Int = 0,

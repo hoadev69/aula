@@ -101,7 +101,7 @@ object V9ProPlusProfile {
                 vendorId = VENDOR_ID,
                 productId = PID_WIRED,
                 role = LinkRole.USB,
-                preferredInterface = null,
+                preferredInterface = 1,
                 preferredUsagePage = USAGE_PAGE_EVISON,
                 reportSize = WIRED_PACKET_SIZE + 1
             ),
@@ -109,7 +109,7 @@ object V9ProPlusProfile {
                 vendorId = VENDOR_ID,
                 productId = PID_WIRELESS_24G,
                 role = LinkRole.DONGLE,
-                preferredInterface = null,
+                preferredInterface = 1,
                 preferredUsagePage = USAGE_PAGE_EVISON,
                 reportSize = WIRELESS_PACKET_SIZE + 1
             ),
@@ -117,13 +117,13 @@ object V9ProPlusProfile {
                 vendorId = VENDOR_ID,
                 productId = PID_DONGLE_8K,
                 role = LinkRole.DONGLE,
-                preferredInterface = null,
+                preferredInterface = 1,
                 preferredUsagePage = USAGE_PAGE_EVISON,
                 reportSize = WIRELESS_PACKET_SIZE + 1
             )
         ),
-        verified = false,
-        tagline = "V9 Pro Plus Evison protocol model (Phase 2A offline foundation)",
+        verified = true,
+        tagline = "Gaming Mouse · Evison HID (Report ID 4, Interface #1)",
         specs = mapOf(
             "DPI" to "100–42000 (SDK step 50)",
             "Report Rate" to "125Hz–8KHz",
