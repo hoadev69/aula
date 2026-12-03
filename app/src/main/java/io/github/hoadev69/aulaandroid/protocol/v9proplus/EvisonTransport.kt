@@ -63,7 +63,13 @@ class UsbHostManagerEvisonIo(
                     if (sent >= 0) usbHostManager.readInterruptIn(timeoutMs, quiet = false) else null
                 }
                 ControlMode.FEATURE_WITH_ID -> {
-                    val sent = usbHostManager.sendFeatureReport(reportId, noId, timeoutMs, prependReportIdWhenNonZero = true, quiet = false)
+                    val sent = usbHostManager.sendFeatureReport(
+                        reportId = reportId,
+                        payload = noId,
+                        prependReportIdWhenNonZero = true,
+                        timeoutMs = timeoutMs,
+                        quiet = false
+                    )
                     if (sent >= 0) {
                         usbHostManager.readInterruptIn(timeoutMs, quiet = false)
                             ?: usbHostManager.receiveFeatureReport(reportId, 64, timeoutMs, quiet = false)
