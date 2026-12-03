@@ -1026,11 +1026,14 @@ fun DeviceHardwareSection(
                             val isConnectedDev = connected?.device?.device?.deviceId == dev.device.deviceId
                             val claimedIndex = if (isConnectedDev) connected?.activeInterfaceIndex else null
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val candidateLabel = dev.candidateDriver?.let {
+                                    " · [UNVERIFIED CANDIDATE: ${it.profile.name}]"
+                                }.orEmpty()
                                 Text(
-                                    text = "${dev.productName} (${dev.vidHex}:${dev.pidHex}) · ${dev.manufacturerName}",
+                                    text = "${dev.productName} (${dev.vidHex}:${dev.pidHex}) · ${dev.manufacturerName}$candidateLabel",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = StudioColors.TextPrimary
+                                    color = if (dev.candidateDriver != null) StudioColors.AccentAmber else StudioColors.TextPrimary
                                 )
                                 dev.interfaces.forEach { iface ->
                                     val isSelected = claimedIndex != null && iface.index == claimedIndex

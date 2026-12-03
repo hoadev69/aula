@@ -58,7 +58,9 @@ data class UsbDeviceSummary(
     val productId: Int,
     val interfaces: List<UsbInterfaceInfo>,
     val matchedDriver: DeviceDriver?,
-    val matchedUsbRule: UsbDeviceMatch?
+    val matchedUsbRule: UsbDeviceMatch?,
+    val candidateDriver: DeviceDriver? = null,
+    val candidateUsbRule: UsbDeviceMatch? = null
 ) {
     val vidHex: String get() = "0x%04X".format(vendorId)
     val pidHex: String get() = "0x%04X".format(productId)
@@ -346,9 +348,13 @@ class UsbHostManager(private val context: Context) {
     fun scanAndConnect(preferredDevice: UsbDevice? = null, userInitiated: Boolean = false) {
         val summaries = refreshDeviceList()
         summaries.forEach { dev ->
-            val driverNote = dev.matchedDriver?.let {
-                " -> Khớp driver: ${it.profile.brand} ${it.profile.name} (${dev.linkRole.label})"
-            } ?: " -> Không có driver được hỗ trợ (bỏ qua)"
+            val driverNote = when {
+                dev.matchedDriver != null ->
+                    " -> Khớp driver: ${dev.matchedDriver.profile.brand} ${dev.matchedDriver.profile.name} (${dev.linkRole.label})"
+                dev.candidateDriver != null ->
+                    " -> Phát hiện candidate chưa xác thực: ${dev.candidateDriver.profile.brand} ${dev.candidateDriver.profile.name} (${dev.candidateUsbRule?.role?.label ?: "USB"}) — chỉ đọc descriptor"
+                else -> " -> Không có driver được hỗ trợ (bỏ qua)"
+            }
             log(
                 LogLevel.INFO,
                 "USB: ${dev.productName} (${dev.vidHex}:${dev.pidHex} / Dec ${dev.vendorId}:${dev.productId}), " +
@@ -982,6 +988,9 @@ class UsbHostManager(private val context: Context) {
 
         val matches = DeviceRegistry.matchDevice(device.vendorId, device.productId, device.productName)
         val bestMatch = matches.firstOrNull()
+        val candidateMatch = if (bestMatch == null) {
+            DeviceRegistry.matchCandidate(device.vendorId, device.productId, device.productName).firstOrNull()
+        } else null
 
         return UsbDeviceSummary(
             device = device,
@@ -992,7 +1001,9 @@ class UsbHostManager(private val context: Context) {
             productId = device.productId,
             interfaces = interfaces,
             matchedDriver = bestMatch?.first,
-            matchedUsbRule = bestMatch?.second
+            matchedUsbRule = bestMatch?.second,
+            candidateDriver = candidateMatch?.first,
+            candidateUsbRule = candidateMatch?.second
         )
     }
 

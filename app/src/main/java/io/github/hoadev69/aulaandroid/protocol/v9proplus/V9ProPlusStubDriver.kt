@@ -41,9 +41,27 @@ class V9ProPlusStubDriver : DeviceDriver {
         kind = DeviceKind.MOUSE,
         protocolName = "v9-stub",
         usbIds = listOf(
-            // TODO: Thay bằng VID/PID thực tế khi dò được từ USB Host OTG hoặc USBPcap
-            UsbDeviceMatch(vendorId = 0x0000, productId = 0x0000, role = LinkRole.USB, preferredInterface = 1, reportSize = 64),
-            UsbDeviceMatch(vendorId = 0x0000, productId = 0x0001, role = LinkRole.DONGLE, preferredInterface = 1, reportSize = 64)
+            UsbDeviceMatch(
+                vendorId = V9ProPlusProfile.VENDOR_ID,
+                productId = V9ProPlusProfile.PID_WIRED,
+                role = LinkRole.USB,
+                preferredInterface = null,
+                reportSize = 64
+            ),
+            UsbDeviceMatch(
+                vendorId = V9ProPlusProfile.VENDOR_ID,
+                productId = V9ProPlusProfile.PID_WIRELESS_24G,
+                role = LinkRole.DONGLE,
+                preferredInterface = null,
+                reportSize = 64
+            ),
+            UsbDeviceMatch(
+                vendorId = V9ProPlusProfile.VENDOR_ID,
+                productId = V9ProPlusProfile.PID_DONGLE_8K,
+                role = LinkRole.DONGLE,
+                preferredInterface = null,
+                reportSize = 64
+            )
         ),
         verified = false,
         tagline = "Placeholder driver cho chuột AULA V9 Pro Plus — sẵn sàng nạp VID/PID & packet",

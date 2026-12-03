@@ -83,6 +83,9 @@ fun HomeScreen(
     }
     val onlineCount = connectedDrivers.size
     val supportedDiscovered = remember(discoveredDevices) { discoveredDevices.filter { it.matchedDriver != null } }
+    val candidateDiscovered = remember(discoveredDevices) {
+        discoveredDevices.filter { it.matchedDriver == null && it.candidateDriver != null }
+    }
     val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     val greeting = when {
         hour < 6 -> s.greetNight
@@ -267,10 +270,10 @@ fun HomeScreen(
 
         // 4. Live USB OTG Bus Summary
         SettingsCard(
-            title = s.homeOtgBusTitle(supportedDiscovered.size),
+            title = s.homeOtgBusTitle(supportedDiscovered.size + candidateDiscovered.size),
             subtitle = s.homeOtgBusSubtitle
         ) {
-            if (supportedDiscovered.isEmpty()) {
+            if (supportedDiscovered.isEmpty() && candidateDiscovered.isEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -337,6 +340,47 @@ fun HomeScreen(
                                 StatusBadge(
                                     text = if (isClaimed) s.statusClaimed else s.statusClickToConnect,
                                     color = if (isClaimed) StudioColors.AccentGreen else StudioColors.PrimaryLight
+                                )
+                            }
+                        }
+                    }
+                    candidateDiscovered.forEach { dev ->
+                        val cand = dev.candidateDriver ?: return@forEach
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = StudioColors.InputBg,
+                            border = BorderStroke(1.dp, StudioColors.AccentAmber.copy(alpha = 0.45f)),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f).padding(end = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "${cand.profile.brand} ${cand.profile.name} · ${dev.productName}",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = StudioColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${s.homeOtgInterfacesFmt(dev.vidHex, dev.pidHex, dev.interfaces.size)} · ${dev.candidateUsbRule?.role?.label ?: "USB"}",
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = StudioColors.TextSecondary
+                                    )
+                                }
+                                StatusBadge(
+                                    text = "UNVERIFIED CANDIDATE",
+                                    color = StudioColors.AccentAmber
                                 )
                             }
                         }

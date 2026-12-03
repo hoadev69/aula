@@ -20,6 +20,7 @@ object DeviceRegistry {
 
     // Only drivers with an implemented protocol (profile.verified) are exposed to the UI and to USB matching.
     private val drivers: List<DeviceDriver> = knownDrivers.filter { it.profile.verified }
+    private val unverifiedDrivers: List<DeviceDriver> = knownDrivers.filter { !it.profile.verified }
 
     fun allDrivers(): List<DeviceDriver> = drivers
 
@@ -27,15 +28,33 @@ object DeviceRegistry {
         drivers.firstOrNull { it.profile.id.equals(modelId, ignoreCase = true) }
 
     /**
-     * Tìm các driver và rule USB khớp với VID/PID (và tùy chọn productName để phân biệt các model dùng chung dongle).
+     * Tìm các driver đã xác thực khớp với VID/PID (và tùy chọn productName để phân biệt các model dùng chung dongle).
      */
     fun matchDevice(
         vendorId: Int,
         productId: Int,
         productName: String? = null
+    ): List<Pair<DeviceDriver, UsbDeviceMatch>> =
+        matchInDrivers(drivers, vendorId, productId, productName)
+
+    /**
+     * Tìm các driver candidate chưa xác thực (verified = false) khớp VID/PID để hiển thị nhận diện, không kích hoạt transport.
+     */
+    fun matchCandidate(
+        vendorId: Int,
+        productId: Int,
+        productName: String? = null
+    ): List<Pair<DeviceDriver, UsbDeviceMatch>> =
+        matchInDrivers(unverifiedDrivers, vendorId, productId, productName)
+
+    private fun matchInDrivers(
+        driverList: List<DeviceDriver>,
+        vendorId: Int,
+        productId: Int,
+        productName: String?
     ): List<Pair<DeviceDriver, UsbDeviceMatch>> {
         val exact = mutableListOf<Pair<DeviceDriver, UsbDeviceMatch>>()
-        for (driver in drivers) {
+        for (driver in driverList) {
             for (rule in driver.profile.usbIds) {
                 if (rule.vendorId == vendorId && rule.productId == productId) {
                     exact.add(driver to rule)
