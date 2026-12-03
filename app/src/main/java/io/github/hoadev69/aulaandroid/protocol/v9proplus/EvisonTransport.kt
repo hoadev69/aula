@@ -25,10 +25,10 @@ class UsbHostManagerEvisonIo(
         get() = usbHostManager.connectionState.value is UsbConnectionState.Connected
 
     override fun exchange(frameWithReportId: ByteArray, reportId: Int, timeoutMs: Int): ByteArray? =
-        usbHostManager.sendInterruptAndWait(
+        usbHostManager.transferInterrupt(
             outData = frameWithReportId,
-            readResponse = true,
             timeoutMs = timeoutMs,
+            readResponse = true,
             reportIdFallback = reportId,
             quiet = true
         )

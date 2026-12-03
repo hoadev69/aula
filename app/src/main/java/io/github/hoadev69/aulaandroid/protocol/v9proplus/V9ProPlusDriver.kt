@@ -149,6 +149,7 @@ class V9ProPlusDriver : DeviceDriver {
 
         return OnboardConfigSnapshot(
             modelId = profile.id,
+            protocolName = profile.protocolName,
             timestampIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date()),
             vendorIdHex = "0x%04X".format(V9ProPlusProfile.VENDOR_ID),
             productIdHex = "0x%04X".format(V9ProPlusProfile.PID_WIRELESS_24G),
