@@ -520,7 +520,12 @@ private fun AulaDeviceStudioAppShell(
                                 },
                                 onRescanUsb = { usbHostManager.scanAndConnect(userInitiated = true) },
                                 onConnectSpecificUsb = { dev -> usbHostManager.connectToDevice(dev) },
-                                onDisconnectUsb = { usbHostManager.disconnect() }
+                                onDisconnectUsb = { usbHostManager.disconnect() },
+                                onInspectCandidateUsb = { cand ->
+                                    selectedDriver = cand
+                                    selectedMouseTab = MouseTab.DEVICE
+                                    destination = AppDestination.DEVICE
+                                }
                             )
 
                             AppDestination.DEVICE -> {

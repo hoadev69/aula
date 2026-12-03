@@ -73,6 +73,7 @@ fun HomeScreen(
     onRescanUsb: () -> Unit,
     onConnectSpecificUsb: (UsbDevice) -> Unit,
     onDisconnectUsb: () -> Unit,
+    onInspectCandidateUsb: (DeviceDriver) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val s = I18n.S
@@ -347,7 +348,10 @@ fun HomeScreen(
                     candidateDiscovered.forEach { dev ->
                         val cand = dev.candidateDriver ?: return@forEach
                         Surface(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onInspectCandidateUsb(cand) },
                             color = StudioColors.InputBg,
                             border = BorderStroke(1.dp, StudioColors.AccentAmber.copy(alpha = 0.45f)),
                             shape = RoundedCornerShape(8.dp)
