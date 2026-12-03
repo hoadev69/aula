@@ -903,6 +903,22 @@ class UsbHostManager(private val context: Context) {
         }
     }
 
+    fun readInterruptIn(timeoutMs: Int = DEFAULT_TIMEOUT_MS, quiet: Boolean = false): ByteArray? {
+        synchronized(transferLock) {
+            val conn = connection ?: return null
+            val epIn = inEndpoint ?: return null
+            val rxBuf = ByteArray(epIn.maxPacketSize.coerceAtLeast(64))
+            val received = conn.bulkTransfer(epIn, rxBuf, rxBuf.size, timeoutMs)
+            if (received < 0) {
+                if (!quiet) log(LogLevel.WARN, "[INT IN ep=0x%02X] Timeout (ret=%d)".format(epIn.address, received))
+                return null
+            }
+            val result = rxBuf.copyOf(received)
+            if (!quiet) log(LogLevel.RX, "[INT IN ep=0x%02X len=%d] %s".format(epIn.address, received, toHexString(result)))
+            return result
+        }
+    }
+
     fun sendAndReceive(
         mode: TransferMode,
         reportId: Int,

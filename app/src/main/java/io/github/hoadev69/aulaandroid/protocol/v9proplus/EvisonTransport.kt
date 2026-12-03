@@ -21,17 +21,62 @@ interface EvisonPacketIo {
 class UsbHostManagerEvisonIo(
     private val usbHostManager: UsbHostManager
 ) : EvisonPacketIo {
+    private enum class ControlMode { OUTPUT_WITH_ID, OUTPUT_NO_ID, FEATURE_WITH_ID }
+
+    @Volatile
+    private var lastWorkingMode: ControlMode? = null
+
     override val isConnected: Boolean
         get() = usbHostManager.connectionState.value is UsbConnectionState.Connected
 
-    override fun exchange(frameWithReportId: ByteArray, reportId: Int, timeoutMs: Int): ByteArray? =
-        usbHostManager.transferInterrupt(
-            outData = frameWithReportId,
-            timeoutMs = timeoutMs,
-            readResponse = true,
-            reportIdFallback = reportId,
-            quiet = false
-        )
+    override fun exchange(frameWithReportId: ByteArray, reportId: Int, timeoutMs: Int): ByteArray? {
+        val conn = usbHostManager.connectionState.value as? UsbConnectionState.Connected ?: return null
+        if (conn.hasOutEndpoint) {
+            return usbHostManager.transferInterrupt(
+                outData = frameWithReportId,
+                timeoutMs = timeoutMs,
+                readResponse = true,
+                reportIdFallback = reportId,
+                quiet = false
+            )
+        }
+
+        val noId = if (frameWithReportId.size > 1 && (frameWithReportId[0].toInt() and 0xFF) == reportId) {
+            frameWithReportId.copyOfRange(1, frameWithReportId.size)
+        } else {
+            frameWithReportId
+        }
+        val order = lastWorkingMode?.let { listOf(it) + ControlMode.entries.filter { m -> m != it } }
+            ?: ControlMode.entries
+
+        for (mode in order) {
+            val rx = when (mode) {
+                ControlMode.OUTPUT_WITH_ID -> usbHostManager.transferInterrupt(
+                    outData = frameWithReportId,
+                    timeoutMs = timeoutMs,
+                    readResponse = true,
+                    reportIdFallback = reportId,
+                    quiet = false
+                )
+                ControlMode.OUTPUT_NO_ID -> {
+                    val sent = usbHostManager.sendOutputReportControl(reportId, noId, timeoutMs, quiet = false)
+                    if (sent >= 0) usbHostManager.readInterruptIn(timeoutMs, quiet = false) else null
+                }
+                ControlMode.FEATURE_WITH_ID -> {
+                    val sent = usbHostManager.sendFeatureReport(reportId, noId, timeoutMs, prependReportIdWhenNonZero = true, quiet = false)
+                    if (sent >= 0) {
+                        usbHostManager.readInterruptIn(timeoutMs, quiet = false)
+                            ?: usbHostManager.receiveFeatureReport(reportId, 64, timeoutMs, quiet = false)
+                    } else null
+                }
+            }
+            if (rx != null) {
+                lastWorkingMode = mode
+                return rx
+            }
+        }
+        return null
+    }
 }
 
 /**

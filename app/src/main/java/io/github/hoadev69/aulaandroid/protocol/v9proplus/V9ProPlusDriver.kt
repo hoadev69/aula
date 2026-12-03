@@ -56,6 +56,10 @@ class V9ProPlusDriver : DeviceDriver {
         val evison = EvisonTransport(transport, linkRole)
         val notes = mutableListOf<String>()
         val rawPackets = mutableListOf<ByteArray>()
+        val conn = transport.connectionState.value as? io.github.hoadev69.aulaandroid.usb.UsbConnectionState.Connected
+        if (conn != null) {
+            notes.add("USB IF #${conn.activeInterfaceIndex} (id=${conn.activeInterface.id}, out=${conn.hasOutEndpoint}, in=${conn.hasInEndpoint})")
+        }
 
         val onlineRes = evison.communicate(Op.IS_ONLINE, retries = 2, timeoutMs = 800)
         val isOnline = (onlineRes as? EvisonResult.Success)?.value?.let {
