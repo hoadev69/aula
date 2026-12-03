@@ -30,7 +30,7 @@ class UsbHostManagerEvisonIo(
             timeoutMs = timeoutMs,
             readResponse = true,
             reportIdFallback = reportId,
-            quiet = true
+            quiet = false
         )
 }
 
@@ -54,7 +54,7 @@ class EvisonTransport(
     ): EvisonResult<ByteArray> {
         if (!io.isConnected) return EvisonResult.NotConnected
         val tx = EvisonPacketCodec.withReportId(
-            EvisonPacketCodec.encodeSessionCommand(cmd, mode),
+            EvisonPacketCodec.encodeSessionCommand(cmd, mode, bufferSize = V9ProPlusProfile.WIRED_PACKET_SIZE),
             REPORT_ID
         )
         var lastErr = "No response for cmd=0x%02X".format(cmd and 0xFF)

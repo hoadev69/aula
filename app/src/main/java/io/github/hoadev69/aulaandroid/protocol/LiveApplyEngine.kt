@@ -39,7 +39,8 @@ data class FeatureSyncState(
 data class ActiveDeviceSession(
     val deviceId: Int,
     val driver: DeviceDriver,
-    val linkRole: LinkRole
+    val linkRole: LinkRole,
+    val interfaceIndex: Int = -1
 )
 
 fun UsbConnectionState.toActiveSession(): ActiveDeviceSession? {
@@ -48,7 +49,8 @@ fun UsbConnectionState.toActiveSession(): ActiveDeviceSession? {
     return ActiveDeviceSession(
         deviceId = conn.device.device.deviceId,
         driver = drv,
-        linkRole = conn.device.linkRole
+        linkRole = conn.device.linkRole,
+        interfaceIndex = conn.activeInterfaceIndex
     )
 }
 
@@ -102,7 +104,7 @@ class LiveApplyEngine(
      * are cancelled and cannot apply to a disconnected or different device.
      */
     fun onSessionChanged(session: ActiveDeviceSession?) {
-        val nextKey = session?.let { "${it.deviceId}:${it.driver.profile.id}" }
+        val nextKey = session?.let { "${it.deviceId}:${it.driver.profile.id}:${it.interfaceIndex}" }
         synchronized(lock) {
             if (nextKey == activeSessionKey) return
             activeSessionKey = nextKey

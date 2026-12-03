@@ -25,9 +25,13 @@ import io.github.hoadev69.aulaandroid.protocol.v9proplus.V9ProPlusProfile.REPORT
  */
 object EvisonPacketCodec {
 
-    fun encodeSessionCommand(cmd: Int, mode: EvisonLinkMode): ByteArray {
+    fun encodeSessionCommand(
+        cmd: Int,
+        mode: EvisonLinkMode,
+        bufferSize: Int = mode.packetSize
+    ): ByteArray {
         require(cmd in Op.SUPPORTED_READ_WRITE_OPS) { "Unsupported or unsafe Evison cmd=0x%02X".format(cmd and 0xFF) }
-        return ByteArray(mode.packetSize).apply {
+        return ByteArray(bufferSize.coerceAtLeast(6)).apply {
             this[0] = 0x00
             this[1] = 0x01
             this[2] = (cmd and 0xFF).toByte()

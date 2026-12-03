@@ -86,7 +86,7 @@ class DeviceStateSyncCoordinator(
             return
         }
 
-        val nextKey = "${session.deviceId}:${session.driver.profile.id}:${session.linkRole.name}"
+        val nextKey = "${session.deviceId}:${session.driver.profile.id}:${session.linkRole.name}:${session.interfaceIndex}"
         synchronized(lock) {
             if (nextKey == currentSessionKey) return // Duplicate connect event; do not re-read.
             inFlightJob?.cancel()

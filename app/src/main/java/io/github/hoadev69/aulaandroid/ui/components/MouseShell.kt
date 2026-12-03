@@ -524,6 +524,13 @@ private fun MouseDpiSection(
                 }
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    dpiSyncState.errorMessage?.let { err ->
+                        Text(
+                            text = err,
+                            fontSize = 11.sp,
+                            color = StudioColors.AccentRed
+                        )
+                    }
                     draft.dpiStages.forEachIndexed { idx, dpiVal ->
                         val inCycle = idx < draft.dpiStageCount
                         val isActive = idx == draft.activeDpiStage
