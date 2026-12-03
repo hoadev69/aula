@@ -44,7 +44,7 @@ data class ActiveDeviceSession(
 
 fun UsbConnectionState.toActiveSession(): ActiveDeviceSession? {
     val conn = this as? UsbConnectionState.Connected ?: return null
-    val drv = conn.device.matchedDriver ?: return null
+    val drv = conn.device.matchedDriver ?: conn.device.candidateDriver ?: return null
     return ActiveDeviceSession(
         deviceId = conn.device.device.deviceId,
         driver = drv,
@@ -59,11 +59,13 @@ fun UsbConnectionState.toActiveSession(): ActiveDeviceSession? {
 class LiveApplyEngine(
     private val scope: CoroutineScope,
     private val sessionProvider: () -> ActiveDeviceSession?,
-    private val dispatcher: suspend (ActiveDeviceSession, DeviceFeature, Any) -> FeatureApplyOutcome
+    private val dispatcher: suspend (ActiveDeviceSession, DeviceFeature, Any) -> FeatureApplyOutcome,
+    private val allowConnectedCandidate: Boolean = false
 ) {
     constructor(
         scope: CoroutineScope,
-        usbHostManager: UsbHostManager
+        usbHostManager: UsbHostManager,
+        allowConnectedCandidate: Boolean = false
     ) : this(
         scope = scope,
         sessionProvider = { usbHostManager.connectionState.value.toActiveSession() },
@@ -71,7 +73,8 @@ class LiveApplyEngine(
             withContext(Dispatchers.IO) {
                 session.driver.applyFeature(usbHostManager, session.linkRole, feature, value)
             }
-        }
+        },
+        allowConnectedCandidate = allowConnectedCandidate
     )
 
     private val lock = Any()
@@ -140,7 +143,8 @@ class LiveApplyEngine(
             setState(stateKey, FeatureSyncState(feature, LiveApplyStatus.UNKNOWN, selectedValue = value))
             return
         }
-        if (!cap.verified || !cap.support.canWrite || !driver.profile.verified) {
+        val canRunCandidate = allowConnectedCandidate && sessionProvider()?.driver?.profile?.id == driverId
+        if (!cap.verified || !cap.support.canWrite || (!driver.profile.verified && !canRunCandidate)) {
             setState(stateKey, FeatureSyncState(feature, LiveApplyStatus.UNSUPPORTED, selectedValue = value))
             return
         }

@@ -139,9 +139,9 @@ class MainActivity : ComponentActivity() {
         usbHostManager = UsbHostManager(applicationContext)
         backupManager = ConfigBackupManager(applicationContext)
         activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        liveApplyEngine = LiveApplyEngine(activityScope, usbHostManager)
+        liveApplyEngine = LiveApplyEngine(activityScope, usbHostManager, allowConnectedCandidate = true)
         autoClockSync = AutoClockSyncCoordinator(activityScope, usbHostManager)
-        deviceStateSync = DeviceStateSyncCoordinator(activityScope, usbHostManager, liveApplyEngine)
+        deviceStateSync = DeviceStateSyncCoordinator(activityScope, usbHostManager, liveApplyEngine, allowConnectedCandidate = true)
         activityScope.launch {
             usbHostManager.connectionState.collect { state ->
                 val session = state.toActiveSession()
@@ -383,7 +383,7 @@ private fun AulaDeviceStudioAppShell(
     val triggerReadInfo: (DeviceDriver) -> Unit = { drv ->
         if (connectedState == null) {
             Toast.makeText(context, strings.toastConnectUsbFirst, Toast.LENGTH_SHORT).show()
-        } else if (connectedState.device.matchedDriver?.profile?.id == drv.profile.id) {
+        } else if ((connectedState.device.matchedDriver ?: connectedState.device.candidateDriver)?.profile?.id == drv.profile.id) {
             deviceStateSync.refresh(connectionState.toActiveSession())
         } else {
             isBusy = true
@@ -553,7 +553,9 @@ private fun AulaDeviceStudioAppShell(
                                         onUpdateMacros = { macros = it },
                                         isBusy = isBusy,
                                         discoveredDevices = discoveredDevices,
-                                        onExportDescriptorsJson = triggerExportDescriptorsJson
+                                        onExportDescriptorsJson = triggerExportDescriptorsJson,
+                                        onConnectUsbDevice = { dev -> usbHostManager.connectToDevice(dev) },
+                                        syncFeatureValues = syncSnapshot.featureValues
                                     )
                                 } else {
                                     KeyboardShell(

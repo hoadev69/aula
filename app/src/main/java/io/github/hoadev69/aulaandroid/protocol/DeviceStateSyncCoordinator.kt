@@ -37,12 +37,14 @@ class DeviceStateSyncCoordinator(
     private val readInfoAction: suspend (ActiveDeviceSession) -> DeviceInfoResult?,
     private val readFeatureAction: suspend (ActiveDeviceSession, DeviceFeature) -> FeatureReadOutcome,
     private val onReadback: (DeviceDriver, DeviceFeature, Any) -> Unit = { _, _, _ -> },
-    private val logger: (isError: Boolean, message: String) -> Unit = { _, _ -> }
+    private val logger: (isError: Boolean, message: String) -> Unit = { _, _ -> },
+    private val allowConnectedCandidate: Boolean = false
 ) {
     constructor(
         scope: CoroutineScope,
         usbHostManager: UsbHostManager,
-        liveApplyEngine: LiveApplyEngine
+        liveApplyEngine: LiveApplyEngine,
+        allowConnectedCandidate: Boolean = false
     ) : this(
         scope = scope,
         readInfoAction = { session ->
@@ -58,6 +60,7 @@ class DeviceStateSyncCoordinator(
         onReadback = { driver, feature, value ->
             liveApplyEngine.recordReadback(driver, feature, value)
         },
+        allowConnectedCandidate = allowConnectedCandidate,
         logger = { isError, msg ->
             usbHostManager.log(if (isError) LogLevel.ERROR else LogLevel.INFO, msg)
         }
@@ -107,7 +110,7 @@ class DeviceStateSyncCoordinator(
     }
 
     private fun startRead(session: ActiveDeviceSession, sessionKey: String) {
-        if (!session.driver.profile.verified) {
+        if (!session.driver.profile.verified && !allowConnectedCandidate) {
             _snapshot.value = DeviceSyncSnapshot(sessionKey = sessionKey, status = DeviceSyncStatus.IDLE)
             return
         }

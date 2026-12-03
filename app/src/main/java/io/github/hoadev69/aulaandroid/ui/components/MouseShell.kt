@@ -35,6 +35,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +61,11 @@ import io.github.hoadev69.aulaandroid.protocol.FeatureSyncState
 import io.github.hoadev69.aulaandroid.protocol.LinkRole
 import io.github.hoadev69.aulaandroid.protocol.LiveApplyEngine
 import io.github.hoadev69.aulaandroid.protocol.LiveApplyStatus
+import io.github.hoadev69.aulaandroid.protocol.v9proplus.V9DpiStagesUpdate
+import io.github.hoadev69.aulaandroid.protocol.v9proplus.V9DpiUpdate
+import io.github.hoadev69.aulaandroid.protocol.v9proplus.V9PerfUpdate
+import io.github.hoadev69.aulaandroid.protocol.v9proplus.V9ProfileSnapshot
+import io.github.hoadev69.aulaandroid.protocol.v9proplus.V9ValueMaps
 import io.github.hoadev69.aulaandroid.ui.i18n.I18n
 import io.github.hoadev69.aulaandroid.ui.model.MouseButtonSlot
 import io.github.hoadev69.aulaandroid.ui.model.MouseTab
@@ -101,15 +107,33 @@ fun MouseShell(
     isBusy: Boolean,
     discoveredDevices: List<UsbDeviceSummary> = emptyList(),
     onExportDescriptorsJson: ((String) -> Unit)? = null,
+    onConnectUsbDevice: ((android.hardware.usb.UsbDevice) -> Unit)? = null,
+    syncFeatureValues: Map<DeviceFeature, Any> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     val s = I18n.S
     var draft by remember(driver.profile.id) { mutableStateOf(MouseUiDraftState()) }
+    LaunchedEffect(syncFeatureValues[DeviceFeature.MOUSE_DPI]) {
+        val snap = syncFeatureValues[DeviceFeature.MOUSE_DPI] as? V9ProfileSnapshot ?: return@LaunchedEffect
+        draft = draft.copy(
+            dpiStages = snap.dpiStages.map { if (it.xDpi in 100..42000) it.xDpi else 800 },
+            dpiColors = snap.dpiStages.map { Triple(it.colorR, it.colorG, it.colorB) },
+            activeDpiStage = snap.dpiRank.coerceIn(0, 5),
+            dpiStageCount = snap.dpiStages.count { it.enabled }.coerceIn(1, 6),
+            dpiLedMode = snap.dpiEffectsIndex.coerceIn(0, 2),
+            pollingRateHz = V9ValueMaps.pollingCodeToHz(snap.reportRate),
+            liftOffMm = if (snap.liftHeight == 0) 7 else 20,
+            motionSync = snap.mobileSync,
+            angleSnapping = snap.linearCalibration,
+            clickDebounceMs = V9ValueMaps.debounceCodeToMs(snap.keyPressDelayCode),
+            sleepSeconds = V9ValueMaps.deepSleepCodeToSeconds(snap.deepSleepSeconds)
+        )
+    }
     val featureStates by liveApplyEngine.featureStates.collectAsState()
     val dpiSyncState = featureStates[driver.profile.id to DeviceFeature.MOUSE_DPI]
         ?: liveApplyEngine.stateFor(driver, DeviceFeature.MOUSE_DPI)
     val connected = connectionState as? UsbConnectionState.Connected
-    val isOnline = connected?.device?.matchedDriver?.profile?.id == driver.profile.id
+    val isOnline = (connected?.device?.matchedDriver ?: connected?.device?.candidateDriver)?.profile?.id == driver.profile.id
     val linkRole = connected?.device?.linkRole
 
     val navTabs = remember(s) {
@@ -159,17 +183,18 @@ fun MouseShell(
                 dpiSyncState = dpiSyncState,
                 onUpdateDraft = { next, feature, value, debounceMs ->
                     draft = next
+                    val maxDpi = if (driver.profile.id == "v9proplus") 42000 else 26000
+                    val minDpi = if (driver.profile.id == "v9proplus") 100 else 50
                     liveApplyEngine.submit(
                         driver = driver,
                         feature = feature,
                         value = value,
                         debounceMs = debounceMs,
                         validator = { v ->
-                            if (feature == DeviceFeature.MOUSE_DPI) {
-                                val dpi = v as? Int ?: return@submit "Invalid DPI"
-                                if (dpi !in 50..26000) "DPI out of range (50..26000)" else null
-                            } else {
-                                null
+                            when (v) {
+                                is V9DpiUpdate -> if (v.xDpi !in minDpi..maxDpi) "DPI out of range ($minDpi..$maxDpi)" else null
+                                is Int -> if (feature == DeviceFeature.MOUSE_DPI && v !in minDpi..maxDpi) "DPI out of range ($minDpi..$maxDpi)" else null
+                                else -> null
                             }
                         }
                     )
@@ -179,16 +204,45 @@ fun MouseShell(
                 driver = driver,
                 draft = draft,
                 macros = macros,
-                onUpdateDraft = { draft = it }
+                onUpdateDraft = { next, matrixEntries ->
+                    draft = next
+                    if (matrixEntries != null) {
+                        liveApplyEngine.submit(driver = driver, feature = DeviceFeature.MOUSE_BUTTONS, value = matrixEntries)
+                    }
+                }
             )
             MouseTab.PERFORMANCE -> MousePerformanceSection(
+                driver = driver,
                 draft = draft,
                 isWired = linkRole == LinkRole.USB,
-                onUpdateDraft = { draft = it }
+                onUpdateDraft = { next, feature, value, debounceMs ->
+                    draft = next
+                    if (feature != null && value != null) {
+                        liveApplyEngine.submit(driver = driver, feature = feature, value = value, debounceMs = debounceMs)
+                    }
+                }
             )
             MouseTab.MACROS -> MacrosWorkspacePanel(
                 macros = macros,
-                onUpdateMacros = onUpdateMacros,
+                onUpdateMacros = { updated ->
+                    onUpdateMacros(updated)
+                    if (driver.profile.id == "v9proplus") {
+                        val slots = (0 until 5).map { idx ->
+                            val m = updated.getOrNull(idx)
+                            io.github.hoadev69.aulaandroid.protocol.v9proplus.V9MacroSlot(
+                                actions = m?.steps?.map { st ->
+                                    io.github.hoadev69.aulaandroid.protocol.v9proplus.V9MacroAction(
+                                        delayMs = st.ms,
+                                        isDown = st.kind == "KEY_DOWN",
+                                        keyTypeNibble = 0x00,
+                                        hidKeyCode = st.code
+                                    )
+                                } ?: emptyList()
+                            )
+                        }
+                        liveApplyEngine.submit(driver = driver, feature = DeviceFeature.MOUSE_MACRO, value = slots)
+                    }
+                },
                 onPlaceholderNotice = onPlaceholderNotice
             )
             MouseTab.DEVICE -> DeviceHardwareSection(
@@ -203,7 +257,8 @@ fun MouseShell(
                 onRestoreDefaults = null,
                 onSelectUsbInterface = onSelectUsbInterface,
                 onOpenHexConsole = onOpenHexConsole,
-                onExportDescriptorsJson = onExportDescriptorsJson
+                onExportDescriptorsJson = onExportDescriptorsJson,
+                onConnectUsbDevice = onConnectUsbDevice
             )
         }
     }
@@ -388,7 +443,7 @@ private fun MouseDpiSection(
                 title = s.dpiStagesTitle,
                 subtitle = s.dpiStagesSubtitle,
                 headerRight = {
-                    if (driver.profile.verified) {
+                    if (driver.profile.verified || driver.capabilities()[DeviceFeature.MOUSE_DPI]?.verified == true) {
                         LiveApplyStatusBadge(dpiSyncState.status)
                     } else {
                         UnintegratedBadge(s.dpiUnintegratedBadge)
@@ -438,7 +493,12 @@ private fun MouseDpiSection(
                                             )
                                             .clickable(enabled = inCycle) {
                                                 val next = draft.copy(activeDpiStage = idx)
-                                                onUpdateDraft(next, DeviceFeature.MOUSE_DPI, next.dpiStages.getOrElse(idx) { 800 }, 0L)
+                                                val payload: Any = if (driver.profile.id == "v9proplus") {
+                                                    V9DpiStagesUpdate(activeRank = idx)
+                                                } else {
+                                                    next.dpiStages.getOrElse(idx) { 800 }
+                                                }
+                                                onUpdateDraft(next, DeviceFeature.MOUSE_DPI_STAGES, payload, 0L)
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -450,14 +510,19 @@ private fun MouseDpiSection(
                                         )
                                     }
 
+                                    val minDpi = if (driver.profile.id == "v9proplus") 100 else 50
+                                    val maxDpi = if (driver.profile.id == "v9proplus") 42000 else 26000
                                     NumericInput(
                                         value = dpiVal,
                                         onValueChange = { nv ->
-                                            val snapped = ((nv / 50) * 50).coerceIn(50, 26000)
+                                            val snapped = ((nv / 50) * 50).coerceIn(minDpi, maxDpi)
                                             val updated = draft.dpiStages.toMutableList().apply { this[idx] = snapped }
-                                            onUpdateDraft(draft.copy(dpiStages = updated), DeviceFeature.MOUSE_DPI, snapped, 0L)
+                                            val payload: Any = if (driver.profile.id == "v9proplus") {
+                                                V9DpiUpdate(stageIndex = idx, xDpi = snapped, yDpi = snapped, xyLock = true, enabled = inCycle)
+                                            } else snapped
+                                            onUpdateDraft(draft.copy(dpiStages = updated), DeviceFeature.MOUSE_DPI, payload, 0L)
                                         },
-                                        range = 50..26000,
+                                        range = minDpi..maxDpi,
                                         suffix = "DPI",
                                         enabled = inCycle,
                                         width = 104.dp
@@ -467,11 +532,14 @@ private fun MouseDpiSection(
                                         StudioSlider(
                                             value = dpiVal.toFloat(),
                                             onValueChange = { raw ->
-                                                val snapped = ((raw.roundToInt() / 50) * 50).coerceIn(50, 26000)
+                                                val snapped = ((raw.roundToInt() / 50) * 50).coerceIn(minDpi, maxDpi)
                                                 val updated = draft.dpiStages.toMutableList().apply { this[idx] = snapped }
-                                                onUpdateDraft(draft.copy(dpiStages = updated), DeviceFeature.MOUSE_DPI, snapped, 180L)
+                                                val payload: Any = if (driver.profile.id == "v9proplus") {
+                                                    V9DpiUpdate(stageIndex = idx, xDpi = snapped, yDpi = snapped, xyLock = true, enabled = inCycle)
+                                                } else snapped
+                                                onUpdateDraft(draft.copy(dpiStages = updated), DeviceFeature.MOUSE_DPI, payload, 180L)
                                             },
-                                            valueRange = 50f..26000f,
+                                            valueRange = minDpi.toFloat()..maxDpi.toFloat(),
                                             enabled = inCycle
                                         )
                                     }
@@ -490,7 +558,10 @@ private fun MouseDpiSection(
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .clickable(enabled = inCycle) {
                                                     val updated = draft.dpiStages.toMutableList().apply { this[idx] = preset }
-                                                    onUpdateDraft(draft.copy(dpiStages = updated), DeviceFeature.MOUSE_DPI, preset, 0L)
+                                                    val payload: Any = if (driver.profile.id == "v9proplus") {
+                                                        V9DpiUpdate(stageIndex = idx, xDpi = preset, yDpi = preset, xyLock = true, enabled = inCycle)
+                                                    } else preset
+                                                    onUpdateDraft(draft.copy(dpiStages = updated), DeviceFeature.MOUSE_DPI, payload, 0L)
                                                 }
                                         ) {
                                             Text(
@@ -518,7 +589,10 @@ private fun MouseDpiSection(
                     onValueChange = { v ->
                         val count = v.roundToInt().coerceIn(1, 6)
                         val active = draft.activeDpiStage.coerceAtMost(count - 1)
-                        onUpdateDraft(draft.copy(dpiStageCount = count, activeDpiStage = active), DeviceFeature.MOUSE_DPI_STAGES, count, 0L)
+                        val payload: Any = if (driver.profile.id == "v9proplus") {
+                            V9DpiStagesUpdate(activeRank = active, enabledCount = count)
+                        } else count
+                        onUpdateDraft(draft.copy(dpiStageCount = count, activeDpiStage = active), DeviceFeature.MOUSE_DPI_STAGES, payload, 0L)
                     },
                     valueRange = 1f..6f,
                     steps = 4
@@ -537,7 +611,12 @@ private fun MouseDpiSection(
                 SegmentedControl(
                     options = listOf(0 to s.dpiLedOff, 1 to s.dpiLedSteady, 2 to s.dpiLedBreathing),
                     selected = draft.dpiLedMode,
-                    onSelect = { onUpdateDraft(draft.copy(dpiLedMode = it), DeviceFeature.MOUSE_DPI_STAGES, it, 0L) }
+                    onSelect = {
+                        val payload: Any = if (driver.profile.id == "v9proplus") {
+                            V9DpiStagesUpdate(dpiEffectsIndex = it)
+                        } else it
+                        onUpdateDraft(draft.copy(dpiLedMode = it), DeviceFeature.MOUSE_DPI_STAGES, payload, 0L)
+                    }
                 )
             }
 
@@ -558,8 +637,30 @@ private fun MouseButtonsSection(
     driver: DeviceDriver,
     draft: MouseUiDraftState,
     macros: List<UserMacro>,
-    onUpdateDraft: (MouseUiDraftState) -> Unit
+    onUpdateDraft: (MouseUiDraftState, List<Triple<Int, Int, Int>>?) -> Unit
 ) {
+    fun buildMatrix(assignments: Map<Int, String>): List<Triple<Int, Int, Int>>? {
+        if (driver.profile.id != "v9proplus") return null
+        val defaultCodes = listOf(0x01, 0x02, 0x03, 0x04, 0x05, 0x0A)
+        return (0 until 11).map { slot ->
+            val key = assignments[slot] ?: "default"
+            when {
+                key == "default" -> Triple(0x01, defaultCodes.getOrElse(slot) { 0x00 }, 0x00)
+                key == "lmb" -> Triple(0x01, 0x01, 0x00)
+                key == "rmb" -> Triple(0x01, 0x02, 0x00)
+                key == "mmb" -> Triple(0x01, 0x03, 0x00)
+                key == "back" -> Triple(0x01, 0x04, 0x00)
+                key == "fwd" -> Triple(0x01, 0x05, 0x00)
+                key == "dpi" -> Triple(0x01, 0x0A, 0x00)
+                key == "disable" -> Triple(0x00, 0x00, 0x00)
+                key.startsWith("macro:") -> {
+                    val mIdx = macros.indexOfFirst { "macro:${it.id}" == key }.coerceIn(0, 4)
+                    Triple(0x03, mIdx, 0x01)
+                }
+                else -> Triple(0x01, defaultCodes.getOrElse(slot) { 0x00 }, 0x00)
+            }
+        }
+    }
     val s = I18n.S
     val slots = remember { MouseUiDraftState.DEFAULT_BUTTON_SLOTS }
     val selectedSlot: MouseButtonSlot? = slots.firstOrNull { it.slot == draft.selectedButtonSlot }
@@ -592,7 +693,10 @@ private fun MouseButtonsSection(
                     SecondaryActionButton(
                         text = s.btnResetDefaults,
                         icon = Icons.Default.Restore,
-                        onClick = { onUpdateDraft(draft.copy(buttonAssignments = emptyMap())) }
+                        onClick = {
+                            val next = draft.copy(buttonAssignments = emptyMap())
+                            onUpdateDraft(next, buildMatrix(next.buttonAssignments))
+                        }
                     )
                 }
             ) {
@@ -636,7 +740,7 @@ private fun MouseButtonsSection(
                                     if (active) Color.White else StudioColors.Primary.copy(alpha = 0.7f),
                                     RoundedCornerShape(999.dp)
                                 )
-                                .clickable { onUpdateDraft(draft.copy(selectedButtonSlot = slot.slot)) }
+                                .clickable { onUpdateDraft(draft.copy(selectedButtonSlot = slot.slot), null) }
                                 .padding(horizontal = 9.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -692,7 +796,7 @@ private fun MouseButtonsSection(
                                         } else {
                                             draft.buttonAssignments + (selectedSlot.slot to key)
                                         }
-                                        onUpdateDraft(draft.copy(buttonAssignments = next))
+                                        onUpdateDraft(draft.copy(buttonAssignments = next), buildMatrix(next))
                                     },
                                 color = when {
                                     isChosen -> StudioColors.PrimaryGlow
@@ -733,11 +837,13 @@ private fun MouseButtonsSection(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MousePerformanceSection(
+    driver: DeviceDriver,
     draft: MouseUiDraftState,
     isWired: Boolean,
-    onUpdateDraft: (MouseUiDraftState) -> Unit
+    onUpdateDraft: (MouseUiDraftState, DeviceFeature?, Any?, Long) -> Unit
 ) {
     val s = I18n.S
+    val isV9 = driver.profile.id == "v9proplus"
     val pollingRates = remember { listOf(125, 250, 500, 1000, 2000, 4000, 8000) }
 
     ContentGrid(
@@ -762,7 +868,14 @@ private fun MousePerformanceSection(
                             border = BorderStroke(1.dp, if (active) StudioColors.Primary else StudioColors.Border),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable { onUpdateDraft(draft.copy(pollingRateHz = hz)) }
+                                .clickable {
+                                    onUpdateDraft(
+                                        draft.copy(pollingRateHz = hz),
+                                        DeviceFeature.MOUSE_POLLING_RATE,
+                                        hz,
+                                        0L
+                                    )
+                                }
                         ) {
                             Text(
                                 text = label,
@@ -785,30 +898,54 @@ private fun MousePerformanceSection(
 
                 HorizontalDivider(color = StudioColors.Border)
 
-                SettingRow(label = s.perfSensorModeLabel, description = s.perfSensorModeDesc) {
+                SettingRow(
+                    label = s.perfSensorModeLabel,
+                    description = if (isV9) "UNSUPPORTED on V9 Pro+" else s.perfSensorModeDesc
+                ) {
                     SegmentedControl(
                         options = listOf(0 to s.perfModeLp, 1 to s.perfModeHp, 2 to s.perfModeCorded),
                         selected = draft.sensorMode,
-                        onSelect = { onUpdateDraft(draft.copy(sensorMode = it)) }
+                        onSelect = {
+                            if (!isV9) onUpdateDraft(draft.copy(sensorMode = it), null, null, 0L)
+                        }
                     )
                 }
             }
 
             SettingsCard(
                 title = s.perfDebouncePowerTitle,
-                headerRight = { UnintegratedBadge(s.commonUiShellShort) }
+                headerRight = {
+                    if (!isV9) UnintegratedBadge(s.commonUiShellShort)
+                }
             ) {
                 StudioSlider(
                     label = s.perfClickDebounceLabel,
                     valueText = "${draft.clickDebounceMs} ms",
                     value = draft.clickDebounceMs.toFloat(),
-                    onValueChange = { onUpdateDraft(draft.copy(clickDebounceMs = it.roundToInt())) },
-                    valueRange = 0f..30f
+                    onValueChange = { raw ->
+                        val ms = raw.roundToInt()
+                        val code = V9ValueMaps.msToDebounceCode(ms)
+                        val mappedMs = if (isV9) V9ValueMaps.debounceCodeToMs(code) else ms
+                        onUpdateDraft(
+                            draft.copy(clickDebounceMs = mappedMs),
+                            DeviceFeature.MOUSE_PERFORMANCE,
+                            V9PerfUpdate(keyPressDelayCode = code),
+                            150L
+                        )
+                    },
+                    valueRange = if (isV9) 1f..10f else 0f..30f
                 )
 
                 StudioSelect(
                     label = s.perfSleepTimeoutLabel,
-                    options = listOf(
+                    options = if (isV9) listOf(
+                        180 to "3 min",
+                        240 to "4 min",
+                        300 to s.perfSleep5m,
+                        600 to s.perfSleep10m,
+                        900 to "15 min",
+                        1200 to "20 min"
+                    ) else listOf(
                         30 to s.perfSleep30s,
                         60 to s.perfSleep1m,
                         300 to s.perfSleep5m,
@@ -816,32 +953,51 @@ private fun MousePerformanceSection(
                         1800 to s.perfSleep30m
                     ),
                     selected = draft.sleepSeconds,
-                    onSelect = { onUpdateDraft(draft.copy(sleepSeconds = it)) }
+                    onSelect = { sec ->
+                        val code = V9ValueMaps.secondsToDeepSleepCode(sec)
+                        onUpdateDraft(
+                            draft.copy(sleepSeconds = sec),
+                            DeviceFeature.MOUSE_PERFORMANCE,
+                            V9PerfUpdate(deepSleepCode = code),
+                            0L
+                        )
+                    }
                 )
 
                 StudioSelect(
                     label = s.perfReceiverLedLabel,
-                    options = listOf(
+                    options = if (isV9) listOf(0 to "UNSUPPORTED on V9 Pro+") else listOf(
                         0 to s.perfRecConnBattery,
                         1 to s.perfRecPollingColor,
                         2 to s.perfRecBatteryWarn,
                         3 to s.perfRecLedOff
                     ),
                     selected = draft.receiverLedMode,
-                    onSelect = { onUpdateDraft(draft.copy(receiverLedMode = it)) }
+                    onSelect = {
+                        if (!isV9) onUpdateDraft(draft.copy(receiverLedMode = it), null, null, 0L)
+                    }
                 )
             }
         },
         rightContent = {
             SettingsCard(
                 title = s.perfCalibrationTitle,
-                headerRight = { UnintegratedBadge(s.commonUiShellShort) }
+                headerRight = { if (!isV9) UnintegratedBadge(s.commonUiShellShort) }
             ) {
                 SettingRow(label = s.perfLodLabel, description = s.perfLodDesc) {
                     SegmentedControl(
-                        options = listOf(7 to "0.7 mm", 10 to "1.0 mm", 20 to "2.0 mm"),
+                        options = if (isV9) listOf(7 to "Low (0)", 20 to "High (1)")
+                        else listOf(7 to "0.7 mm", 10 to "1.0 mm", 20 to "2.0 mm"),
                         selected = draft.liftOffMm,
-                        onSelect = { onUpdateDraft(draft.copy(liftOffMm = it)) }
+                        onSelect = { mm ->
+                            val lodCode = if (mm <= 10) 0 else 1
+                            onUpdateDraft(
+                                draft.copy(liftOffMm = mm),
+                                DeviceFeature.MOUSE_PERFORMANCE,
+                                V9PerfUpdate(liftHeight = lodCode),
+                                0L
+                            )
+                        }
                     )
                 }
                 HorizontalDivider(color = StudioColors.Border)
@@ -849,38 +1005,60 @@ private fun MousePerformanceSection(
                     label = s.perfMotionSyncLabel,
                     description = s.perfMotionSyncDesc,
                     checked = draft.motionSync,
-                    onCheckedChange = { onUpdateDraft(draft.copy(motionSync = it)) }
+                    onCheckedChange = { on ->
+                        onUpdateDraft(
+                            draft.copy(motionSync = on),
+                            DeviceFeature.MOUSE_PERFORMANCE,
+                            V9PerfUpdate(mobileSync = on),
+                            0L
+                        )
+                    }
                 )
                 StudioToggle(
                     label = s.perfAngleSnapLabel,
-                    description = s.perfAngleSnapDesc,
+                    description = if (isV9) "Linear Calibration (Evison offset 72)" else s.perfAngleSnapDesc,
                     checked = draft.angleSnapping,
-                    onCheckedChange = { onUpdateDraft(draft.copy(angleSnapping = it)) }
+                    onCheckedChange = { on ->
+                        onUpdateDraft(
+                            draft.copy(angleSnapping = on),
+                            DeviceFeature.MOUSE_PERFORMANCE,
+                            V9PerfUpdate(linearCalibration = on),
+                            0L
+                        )
+                    }
                 )
                 StudioToggle(
                     label = s.perfRippleLabel,
-                    description = s.perfRippleDesc,
+                    description = if (isV9) "UNSUPPORTED on V9 Pro+" else s.perfRippleDesc,
                     checked = draft.rippleControl,
-                    onCheckedChange = { onUpdateDraft(draft.copy(rippleControl = it)) }
+                    onCheckedChange = {
+                        if (!isV9) onUpdateDraft(draft.copy(rippleControl = it), null, null, 0L)
+                    }
                 )
             }
 
             SettingsCard(
                 title = s.perfRapidFireTitle,
-                headerRight = { UnintegratedBadge(s.commonUiShellShort) }
+                headerRight = {
+                    UnintegratedBadge(if (isV9) "UNSUPPORTED" else s.commonUiShellShort)
+                }
             ) {
                 SettingRow(label = s.perfFireCountLabel, description = s.perfFireCountDesc) {
                     SegmentedControl(
                         options = listOf(0 to s.perfFireHold, 1 to "1×", 2 to "2×", 3 to "3×"),
                         selected = draft.rapidFireTimes,
-                        onSelect = { onUpdateDraft(draft.copy(rapidFireTimes = it)) }
+                        onSelect = {
+                            if (!isV9) onUpdateDraft(draft.copy(rapidFireTimes = it), null, null, 0L)
+                        }
                     )
                 }
                 StudioSlider(
                     label = s.perfFireIntervalLabel,
                     valueText = "${draft.rapidFireIntervalMs} ms",
                     value = draft.rapidFireIntervalMs.toFloat(),
-                    onValueChange = { onUpdateDraft(draft.copy(rapidFireIntervalMs = it.roundToInt().coerceIn(1, 255))) },
+                    onValueChange = {
+                        if (!isV9) onUpdateDraft(draft.copy(rapidFireIntervalMs = it.roundToInt().coerceIn(1, 255)), null, null, 0L)
+                    },
                     valueRange = 1f..255f
                 )
             }
@@ -906,7 +1084,8 @@ fun DeviceHardwareSection(
     onSelectUsbInterface: (Int) -> Unit,
     onOpenHexConsole: () -> Unit,
     discoveredDevices: List<UsbDeviceSummary> = emptyList(),
-    onExportDescriptorsJson: ((String) -> Unit)? = null
+    onExportDescriptorsJson: ((String) -> Unit)? = null,
+    onConnectUsbDevice: ((android.hardware.usb.UsbDevice) -> Unit)? = null
 ) {
     val s = I18n.S
     val p = driver.profile
@@ -1035,6 +1214,13 @@ fun DeviceHardwareSection(
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (dev.candidateDriver != null) StudioColors.AccentAmber else StudioColors.TextPrimary
                                 )
+                                if (!isConnectedDev && dev.candidateDriver != null && onConnectUsbDevice != null) {
+                                    SecondaryActionButton(
+                                        text = "Connect USB (Manual Interface Test)",
+                                        icon = Icons.Default.Refresh,
+                                        onClick = { onConnectUsbDevice(dev.device) }
+                                    )
+                                }
                                 dev.interfaces.forEach { iface ->
                                     val isSelected = claimedIndex != null && iface.index == claimedIndex
                                     val classification = classifyUsbInterface(

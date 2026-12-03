@@ -53,13 +53,14 @@ object V9ProPlusProfile {
         const val WRITE_MACRO = 0x15
         const val READ_BATTERY = 0x1A
         const val IS_ONLINE = 0xAA
+        const val ONE_CLICK_PAIRING = 0xB2
         const val READ_RECEIVER_FW = 0xB3
 
         val SUPPORTED_READ_WRITE_OPS: Set<Int> = setOf(
             SESSION_START, SESSION_END, READ_BASE_OR_FW,
             READ_PROFILE, WRITE_PROFILE,
             READ_DEFAULT_MATRIX, READ_CURRENT_MATRIX, WRITE_MATRIX,
-            WRITE_MACRO, READ_BATTERY, IS_ONLINE, READ_RECEIVER_FW
+            WRITE_MACRO, READ_BATTERY, IS_ONLINE, ONE_CLICK_PAIRING, READ_RECEIVER_FW
         )
     }
 
@@ -200,3 +201,65 @@ data class V9MacroAction(
 data class V9MacroSlot(
     val actions: List<V9MacroAction>
 )
+
+data class V9DpiUpdate(
+    val stageIndex: Int,
+    val xDpi: Int,
+    val yDpi: Int = xDpi,
+    val xyLock: Boolean = true,
+    val enabled: Boolean = true,
+    val colorR: Int? = null,
+    val colorG: Int? = null,
+    val colorB: Int? = null
+)
+
+data class V9DpiStagesUpdate(
+    val activeRank: Int? = null,
+    val enabledCount: Int? = null,
+    val dpiEffectsIndex: Int? = null,
+    val dpiBrightness: Int? = null,
+    val dpiSpeed: Int? = null
+)
+
+data class V9PerfUpdate(
+    val liftHeight: Int? = null,
+    val deepSleepCode: Int? = null,
+    val keyPressDelayCode: Int? = null,
+    val mobileSync: Boolean? = null,
+    val linearCalibration: Boolean? = null,
+    val sensorRotation: Int? = null
+)
+
+data class V9MouseLightingUpdate(
+    val ledIndex: Int,
+    val brightness: Int,
+    val speed: Int,
+    val direction: Int,
+    val isColorful: Boolean,
+    val colorR: Int,
+    val colorG: Int,
+    val colorB: Int
+)
+
+object V9ValueMaps {
+    val POLLING_HZ = listOf(125, 250, 500, 1000, 2000, 4000, 8000)
+    val DEEP_SLEEP_SECONDS = listOf(180, 240, 300, 600, 900, 1200) // 3m, 4m, 5m, 10m, 15m, 20m
+    val DEBOUNCE_MS = listOf(1, 2, 4, 6, 8, 10)
+
+    fun pollingHzToCode(hz: Int): Int = POLLING_HZ.indexOf(hz).let { if (it >= 0) it else 3 }
+    fun pollingCodeToHz(code: Int): Int = POLLING_HZ.getOrElse(code.coerceIn(0, 6)) { 1000 }
+
+    fun secondsToDeepSleepCode(sec: Int): Int {
+        val exact = DEEP_SLEEP_SECONDS.indexOf(sec)
+        if (exact >= 0) return exact
+        return DEEP_SLEEP_SECONDS.indices.minByOrNull { kotlin.math.abs(DEEP_SLEEP_SECONDS[it] - sec) } ?: 2
+    }
+    fun deepSleepCodeToSeconds(code: Int): Int = DEEP_SLEEP_SECONDS.getOrElse(code.coerceIn(0, 5)) { 300 }
+
+    fun msToDebounceCode(ms: Int): Int {
+        val exact = DEBOUNCE_MS.indexOf(ms)
+        if (exact >= 0) return exact
+        return DEBOUNCE_MS.indices.minByOrNull { kotlin.math.abs(DEBOUNCE_MS[it] - ms) } ?: 2
+    }
+    fun debounceCodeToMs(code: Int): Int = DEBOUNCE_MS.getOrElse(code.coerceIn(0, 5)) { 4 }
+}
