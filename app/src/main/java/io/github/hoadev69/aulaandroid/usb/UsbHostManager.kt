@@ -63,6 +63,47 @@ data class UsbDeviceSummary(
     val vidHex: String get() = "0x%04X".format(vendorId)
     val pidHex: String get() = "0x%04X".format(productId)
     val linkRole: LinkRole get() = matchedUsbRule?.role ?: LinkRole.USB
+
+    fun toDescriptorSnapshot(claimedInterfaceIndex: Int?): UsbDeviceDescriptorSnapshot = UsbDeviceDescriptorSnapshot(
+        deviceId = device.deviceId,
+        deviceName = deviceName,
+        vidHex = vidHex,
+        pidHex = pidHex,
+        productName = productName,
+        manufacturerName = manufacturerName,
+        matchedDriverId = matchedDriver?.profile?.id,
+        interfaces = interfaces.map { iface ->
+            val isClaimed = claimedInterfaceIndex != null && iface.index == claimedInterfaceIndex
+            UsbInterfaceSnapshot(
+                index = iface.index,
+                id = iface.id,
+                alternateSetting = iface.alternateSetting,
+                interfaceClass = iface.interfaceClass,
+                interfaceSubclass = iface.interfaceSubclass,
+                interfaceProtocol = iface.interfaceProtocol,
+                classification = classifyUsbInterface(
+                    interfaceClass = iface.interfaceClass,
+                    interfaceSubclass = iface.interfaceSubclass,
+                    interfaceProtocol = iface.interfaceProtocol
+                ),
+                isLikelyConfigInterface = iface.isLikelyConfigInterface,
+                configSelectionStatus = interfaceConfigSelectionStatus(
+                    isLikelyConfig = iface.isLikelyConfigInterface,
+                    isClaimed = isClaimed
+                ),
+                endpoints = iface.endpoints.map { ep ->
+                    UsbEndpointSnapshot(
+                        address = ep.address,
+                        addressHex = "0x%02X".format(ep.address),
+                        direction = ep.directionLabel,
+                        type = ep.typeLabel,
+                        maxPacketSize = ep.maxPacketSize,
+                        interval = ep.interval
+                    )
+                }
+            )
+        }
+    )
 }
 
 sealed class UsbConnectionState {

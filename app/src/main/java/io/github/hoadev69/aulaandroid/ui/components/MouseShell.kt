@@ -45,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,7 +66,12 @@ import io.github.hoadev69.aulaandroid.ui.model.MouseTab
 import io.github.hoadev69.aulaandroid.ui.model.MouseUiDraftState
 import io.github.hoadev69.aulaandroid.ui.model.UserMacro
 import io.github.hoadev69.aulaandroid.ui.theme.StudioColors
+import io.github.hoadev69.aulaandroid.usb.HID_REPORT_DESCRIPTOR_NOT_AVAILABLE
 import io.github.hoadev69.aulaandroid.usb.UsbConnectionState
+import io.github.hoadev69.aulaandroid.usb.UsbDeviceSummary
+import io.github.hoadev69.aulaandroid.usb.buildUsbDescriptorsJson
+import io.github.hoadev69.aulaandroid.usb.classifyUsbInterface
+import io.github.hoadev69.aulaandroid.usb.interfaceConfigSelectionStatus
 import kotlin.math.roundToInt
 
 /**
@@ -92,6 +99,8 @@ fun MouseShell(
     macros: List<UserMacro>,
     onUpdateMacros: (List<UserMacro>) -> Unit,
     isBusy: Boolean,
+    discoveredDevices: List<UsbDeviceSummary> = emptyList(),
+    onExportDescriptorsJson: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val s = I18n.S
@@ -185,6 +194,7 @@ fun MouseShell(
             MouseTab.DEVICE -> DeviceHardwareSection(
                 driver = driver,
                 connectionState = connectionState,
+                discoveredDevices = discoveredDevices,
                 deviceInfo = deviceInfo,
                 isOnline = isOnline,
                 isBusy = isBusy,
@@ -192,7 +202,8 @@ fun MouseShell(
                 onDumpSnapshot = onDumpSnapshot,
                 onRestoreDefaults = null,
                 onSelectUsbInterface = onSelectUsbInterface,
-                onOpenHexConsole = onOpenHexConsole
+                onOpenHexConsole = onOpenHexConsole,
+                onExportDescriptorsJson = onExportDescriptorsJson
             )
         }
     }
@@ -893,7 +904,9 @@ fun DeviceHardwareSection(
     onDumpSnapshot: () -> Unit,
     onRestoreDefaults: (() -> Unit)?,
     onSelectUsbInterface: (Int) -> Unit,
-    onOpenHexConsole: () -> Unit
+    onOpenHexConsole: () -> Unit,
+    discoveredDevices: List<UsbDeviceSummary> = emptyList(),
+    onExportDescriptorsJson: ((String) -> Unit)? = null
 ) {
     val s = I18n.S
     val p = driver.profile
@@ -983,74 +996,142 @@ fun DeviceHardwareSection(
             }
         },
         rightContent = {
+            val clipboard = LocalClipboardManager.current
+            val devicesToShow = remember(discoveredDevices, connected) {
+                if (discoveredDevices.isNotEmpty()) discoveredDevices else listOfNotNull(connected?.device)
+            }
             SettingsCard(
                 title = s.devUsbInterfacesTitle,
-                subtitle = if (connected != null) {
-                    "${connected.device.productName} (${connected.device.vidHex}:${connected.device.pidHex})"
-                } else {
-                    s.devUsbInterfacesHint
+                subtitle = when {
+                    connected != null -> "${connected.device.productName} (${connected.device.vidHex}:${connected.device.pidHex})"
+                    devicesToShow.isNotEmpty() -> "${devicesToShow.size} USB device(s) discovered"
+                    else -> s.devUsbInterfacesHint
                 }
             ) {
-                if (connected == null) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = s.devNoActiveUsb,
-                        fontSize = 12.sp,
+                        text = "HID Report Descriptor: $HID_REPORT_DESCRIPTOR_NOT_AVAILABLE",
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
                         color = StudioColors.TextMuted
                     )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        connected.device.interfaces.forEach { iface ->
-                            val isSelected = iface.index == connected.activeInterfaceIndex
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onSelectUsbInterface(iface.index) },
-                                color = if (isSelected) StudioColors.PrimaryGlow else StudioColors.InputBg,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isSelected) StudioColors.Primary else StudioColors.Border
-                                ),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Interface #${iface.index} (id=${iface.id}) · ${iface.classLabel} (${iface.interfaceClass}/${iface.interfaceSubclass}/${iface.interfaceProtocol})",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (isSelected) StudioColors.PrimaryLight else StudioColors.TextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
-                                        )
-                                        if (isSelected) {
-                                            Text(s.statusClaimed, fontSize = 11.sp, color = StudioColors.AccentGreen)
-                                        }
-                                    }
-                                    val eps = if (iface.endpoints.isEmpty()) {
-                                        s.devControlEpOnly
-                                    } else {
-                                        iface.endpoints.joinToString(" | ") { ep ->
-                                            "0x%02X %s %s (%dB)".format(ep.address, ep.directionLabel, ep.typeLabel, ep.maxPacketSize)
-                                        }
-                                    }
-                                    Text(
-                                        text = eps,
-                                        fontSize = 11.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = StudioColors.TextSecondary
+                    if (devicesToShow.isEmpty()) {
+                        Text(
+                            text = s.devNoActiveUsb,
+                            fontSize = 12.sp,
+                            color = StudioColors.TextMuted
+                        )
+                    } else {
+                        devicesToShow.forEach { dev ->
+                            val isConnectedDev = connected?.device?.device?.deviceId == dev.device.deviceId
+                            val claimedIndex = if (isConnectedDev) connected?.activeInterfaceIndex else null
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "${dev.productName} (${dev.vidHex}:${dev.pidHex}) · ${dev.manufacturerName}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = StudioColors.TextPrimary
+                                )
+                                dev.interfaces.forEach { iface ->
+                                    val isSelected = claimedIndex != null && iface.index == claimedIndex
+                                    val classification = classifyUsbInterface(
+                                        interfaceClass = iface.interfaceClass,
+                                        interfaceSubclass = iface.interfaceSubclass,
+                                        interfaceProtocol = iface.interfaceProtocol
                                     )
+                                    val selectionStatus = interfaceConfigSelectionStatus(
+                                        isLikelyConfig = iface.isLikelyConfigInterface,
+                                        isClaimed = isSelected
+                                    )
+                                    val canSelect = isConnectedDev && iface.isLikelyConfigInterface
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .then(
+                                                if (canSelect) Modifier.clickable { onSelectUsbInterface(iface.index) }
+                                                else Modifier
+                                            ),
+                                        color = if (isSelected) StudioColors.PrimaryGlow else StudioColors.InputBg,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            when {
+                                                isSelected -> StudioColors.Primary
+                                                iface.isLikelyConfigInterface -> StudioColors.Border
+                                                else -> StudioColors.Border.copy(alpha = 0.5f)
+                                            }
+                                        ),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "IF #${iface.index} (id=${iface.id}, alt=${iface.alternateSetting}) · $classification",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (isSelected) StudioColors.PrimaryLight else StudioColors.TextPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                                )
+                                                Text(
+                                                    text = selectionStatus,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = when {
+                                                        isSelected -> StudioColors.AccentGreen
+                                                        iface.isLikelyConfigInterface -> StudioColors.PrimaryLight
+                                                        else -> StudioColors.TextMuted
+                                                    }
+                                                )
+                                            }
+                                            val eps = if (iface.endpoints.isEmpty()) {
+                                                s.devControlEpOnly
+                                            } else {
+                                                iface.endpoints.joinToString(" | ") { ep ->
+                                                    "0x%02X %s %s (%dB, int=%d)".format(
+                                                        ep.address,
+                                                        ep.directionLabel,
+                                                        ep.typeLabel,
+                                                        ep.maxPacketSize,
+                                                        ep.interval
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = eps,
+                                                fontSize = 11.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = StudioColors.TextSecondary
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
+                        SecondaryActionButton(
+                            text = "Export JSON",
+                            icon = Icons.Default.Save,
+                            onClick = {
+                                val json = buildUsbDescriptorsJson(
+                                    devicesToShow.map { dev ->
+                                        val claimed = if (connected?.device?.device?.deviceId == dev.device.deviceId) {
+                                            connected.activeInterfaceIndex
+                                        } else null
+                                        dev.toDescriptorSnapshot(claimed)
+                                    }
+                                )
+                                clipboard.setText(AnnotatedString(json))
+                                onExportDescriptorsJson?.invoke(json)
+                            }
+                        )
                     }
                 }
             }

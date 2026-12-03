@@ -368,6 +368,18 @@ private fun AulaDeviceStudioAppShell(
         }
     }
 
+    val triggerExportDescriptorsJson: (String) -> Unit = { json ->
+        runCatching {
+            val outFile = File(context.cacheDir, "aula_usb_descriptors.json")
+            outFile.writeText(json)
+            pendingExportFile = outFile
+            exportBackupLauncher.launch(outFile.name)
+        }.onFailure { err ->
+            usbHostManager.log(LogLevel.ERROR, "Descriptor JSON export failed: ${err.message}")
+            Toast.makeText(context, "Copied descriptor JSON to clipboard", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     val triggerReadInfo: (DeviceDriver) -> Unit = { drv ->
         if (connectedState == null) {
             Toast.makeText(context, strings.toastConnectUsbFirst, Toast.LENGTH_SHORT).show()
@@ -534,7 +546,9 @@ private fun AulaDeviceStudioAppShell(
                                         onPlaceholderNotice = showNotice,
                                         macros = macros,
                                         onUpdateMacros = { macros = it },
-                                        isBusy = isBusy
+                                        isBusy = isBusy,
+                                        discoveredDevices = discoveredDevices,
+                                        onExportDescriptorsJson = triggerExportDescriptorsJson
                                     )
                                 } else {
                                     KeyboardShell(
@@ -669,7 +683,9 @@ private fun AulaDeviceStudioAppShell(
                                         macros = macros,
                                         onUpdateMacros = { macros = it },
                                         isBusy = isBusy,
-                                        onSetBusy = { isBusy = it }
+                                        onSetBusy = { isBusy = it },
+                                        discoveredDevices = discoveredDevices,
+                                        onExportDescriptorsJson = triggerExportDescriptorsJson
                                     )
                                 }
                             }

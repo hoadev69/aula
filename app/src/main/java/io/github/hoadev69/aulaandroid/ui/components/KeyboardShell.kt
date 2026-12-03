@@ -41,6 +41,7 @@ import io.github.hoadev69.aulaandroid.ui.model.PaintTool
 import io.github.hoadev69.aulaandroid.ui.model.UserMacro
 import io.github.hoadev69.aulaandroid.ui.theme.StudioColors
 import io.github.hoadev69.aulaandroid.usb.UsbConnectionState
+import io.github.hoadev69.aulaandroid.usb.UsbDeviceSummary
 import io.github.hoadev69.aulaandroid.usb.UsbHostManager
 import kotlinx.coroutines.CoroutineScope
 import java.io.File
@@ -98,6 +99,8 @@ fun KeyboardShell(
     onUpdateMacros: (List<UserMacro>) -> Unit,
     isBusy: Boolean,
     onSetBusy: (Boolean) -> Unit,
+    discoveredDevices: List<UsbDeviceSummary> = emptyList(),
+    onExportDescriptorsJson: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val s = I18n.S
@@ -224,6 +227,7 @@ fun KeyboardShell(
             KeyboardTab.DEVICE -> DeviceHardwareSection(
                 driver = driver,
                 connectionState = connectionState,
+                discoveredDevices = discoveredDevices,
                 deviceInfo = deviceInfo,
                 isOnline = isOnline,
                 isBusy = isBusy,
@@ -231,7 +235,8 @@ fun KeyboardShell(
                 onDumpSnapshot = onQuickBackup,
                 onRestoreDefaults = onRestoreDefaultsRequested,
                 onSelectUsbInterface = onSelectUsbInterface,
-                onOpenHexConsole = onOpenHexConsole
+                onOpenHexConsole = onOpenHexConsole,
+                onExportDescriptorsJson = onExportDescriptorsJson
             )
         }
     }
