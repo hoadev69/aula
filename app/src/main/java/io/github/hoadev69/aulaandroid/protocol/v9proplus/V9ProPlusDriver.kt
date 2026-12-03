@@ -53,6 +53,7 @@ class V9ProPlusDriver : DeviceDriver {
     )
 
     override fun readDeviceInfo(transport: UsbHostManager, linkRole: LinkRole): DeviceInfoResult {
+        ensureRespondingInterface(transport, linkRole)
         val evison = EvisonTransport(transport, linkRole)
         val notes = mutableListOf<String>()
         val rawPackets = mutableListOf<ByteArray>()
@@ -61,7 +62,7 @@ class V9ProPlusDriver : DeviceDriver {
             notes.add("USB IF #${conn.activeInterfaceIndex} (id=${conn.activeInterface.id}, out=${conn.hasOutEndpoint}, in=${conn.hasInEndpoint})")
         }
 
-        val onlineRes = evison.communicate(Op.IS_ONLINE, retries = 2, timeoutMs = 800)
+        val onlineRes = evison.communicate(Op.IS_ONLINE, retries = 1, timeoutMs = 400)
         val isOnline = (onlineRes as? EvisonResult.Success)?.value?.let {
             rawPackets.add(it)
             EvisonPacketCodec.parseOnlineResponse(it)
@@ -446,6 +447,30 @@ class V9ProPlusDriver : DeviceDriver {
             )
         )
     )
+
+    private fun ensureRespondingInterface(transport: UsbHostManager, linkRole: LinkRole) {
+        val conn = transport.connectionState.value as? io.github.hoadev69.aulaandroid.usb.UsbConnectionState.Connected ?: return
+        val evison = EvisonTransport(transport, linkRole)
+        if (evison.communicate(Op.SESSION_START, retries = 1, timeoutMs = 350) is EvisonResult.Success) {
+            evison.communicate(Op.SESSION_END, retries = 1, timeoutMs = 250)
+            return
+        }
+        val currentIdx = conn.activeInterfaceIndex
+        val candidates = conn.device.interfaces
+            .filter { it.isLikelyConfigInterface && it.index != currentIdx }
+            .map { it.index }
+        for (idx in candidates) {
+            if (transport.selectInterface(idx)) {
+                val probe = EvisonTransport(transport, linkRole)
+                if (probe.communicate(Op.SESSION_START, retries = 1, timeoutMs = 350) is EvisonResult.Success) {
+                    probe.communicate(Op.SESSION_END, retries = 1, timeoutMs = 250)
+                    transport.log(LogLevel.INFO, "V9ProPlusDriver: Switched to responding Evison IF #$idx")
+                    return
+                }
+            }
+        }
+        transport.selectInterface(currentIdx)
+    }
 
     private fun errorNote(res: EvisonResult<*>): String = when (res) {
         is EvisonResult.NotConnected -> "NOT_CONNECTED"

@@ -50,29 +50,30 @@ class UsbHostManagerEvisonIo(
             ?: ControlMode.entries
 
         for (mode in order) {
+            val probeTimeout = if (lastWorkingMode == null) timeoutMs.coerceAtMost(350) else timeoutMs
             val rx = when (mode) {
                 ControlMode.OUTPUT_WITH_ID -> usbHostManager.transferInterrupt(
                     outData = frameWithReportId,
-                    timeoutMs = timeoutMs,
+                    timeoutMs = probeTimeout,
                     readResponse = true,
                     reportIdFallback = reportId,
                     quiet = false
                 )
                 ControlMode.OUTPUT_NO_ID -> {
-                    val sent = usbHostManager.sendOutputReportControl(reportId, noId, timeoutMs, quiet = false)
-                    if (sent >= 0) usbHostManager.readInterruptIn(timeoutMs, quiet = false) else null
+                    val sent = usbHostManager.sendOutputReportControl(reportId, noId, probeTimeout, quiet = false)
+                    if (sent >= 0) usbHostManager.readInterruptIn(probeTimeout, quiet = false) else null
                 }
                 ControlMode.FEATURE_WITH_ID -> {
                     val sent = usbHostManager.sendFeatureReport(
                         reportId = reportId,
                         payload = noId,
                         prependReportIdWhenNonZero = true,
-                        timeoutMs = timeoutMs,
+                        timeoutMs = probeTimeout,
                         quiet = false
                     )
                     if (sent >= 0) {
-                        usbHostManager.readInterruptIn(timeoutMs, quiet = false)
-                            ?: usbHostManager.receiveFeatureReport(reportId, 64, timeoutMs, quiet = false)
+                        usbHostManager.readInterruptIn(probeTimeout, quiet = false)
+                            ?: usbHostManager.receiveFeatureReport(reportId, 64, probeTimeout, quiet = false)
                     } else null
                 }
             }
