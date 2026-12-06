@@ -175,7 +175,15 @@ fun MouseShell(
             MouseTab.PERFORMANCE -> MousePerformanceSection(
                 draft = draft,
                 isWired = linkRole == LinkRole.USB,
-                onUpdateDraft = { draft = it }
+                onUpdateDraft = { draft = it },
+                onApplySetting = { payload, debounceMs ->
+                    liveApplyEngine.submit(
+                        driver = driver,
+                        feature = DeviceFeature.MOUSE_POLLING_RATE,
+                        value = payload,
+                        debounceMs = debounceMs
+                    )
+                }
             )
             MouseTab.MACROS -> MacrosWorkspacePanel(
                 macros = macros,
@@ -724,7 +732,8 @@ private fun MouseButtonsSection(
 private fun MousePerformanceSection(
     draft: MouseUiDraftState,
     isWired: Boolean,
-    onUpdateDraft: (MouseUiDraftState) -> Unit
+    onUpdateDraft: (MouseUiDraftState) -> Unit,
+    onApplySetting: (Map<String, Any>, Long) -> Unit = { _, _ -> }
 ) {
     val s = I18n.S
     val pollingRates = remember { listOf(125, 250, 500, 1000, 2000, 4000, 8000) }
@@ -791,7 +800,11 @@ private fun MousePerformanceSection(
                     label = s.perfClickDebounceLabel,
                     valueText = "${draft.clickDebounceMs} ms",
                     value = draft.clickDebounceMs.toFloat(),
-                    onValueChange = { onUpdateDraft(draft.copy(clickDebounceMs = it.roundToInt())) },
+                    onValueChange = {
+                        val ms = it.roundToInt()
+                        onUpdateDraft(draft.copy(clickDebounceMs = ms))
+                        onApplySetting(mapOf("debounceMs" to ms), 180L)
+                    },
                     valueRange = 0f..30f
                 )
 
@@ -805,7 +818,10 @@ private fun MousePerformanceSection(
                         1800 to s.perfSleep30m
                     ),
                     selected = draft.sleepSeconds,
-                    onSelect = { onUpdateDraft(draft.copy(sleepSeconds = it)) }
+                    onSelect = {
+                        onUpdateDraft(draft.copy(sleepSeconds = it))
+                        onApplySetting(mapOf("sleepSeconds" to it), 0L)
+                    }
                 )
 
                 StudioSelect(
