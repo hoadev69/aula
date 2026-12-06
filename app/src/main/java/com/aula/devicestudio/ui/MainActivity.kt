@@ -178,7 +178,7 @@ class MainActivity : ComponentActivity() {
         liveApplyEngine.cancelAll()
         activityScope.cancel()
         usbHostManager.unregisterReceivers()
-        usbHostManager.disconnect()
+        usbHostManager.shutdown()
         super.onDestroy()
     }
 
