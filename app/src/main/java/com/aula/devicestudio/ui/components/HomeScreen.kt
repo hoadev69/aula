@@ -64,6 +64,7 @@ import java.util.Calendar
 fun HomeScreen(
     drivers: List<DeviceDriver>,
     connectionState: UsbConnectionState,
+    connectedSessions: Map<String, UsbConnectionState.Connected> = emptyMap(),
     discoveredDevices: List<UsbDeviceSummary>,
     deviceInfoMap: Map<String, DeviceInfoResult>,
     activeProfileIndex: Int,
@@ -78,8 +79,11 @@ fun HomeScreen(
     val s = I18n.S
     val connectedSummary = (connectionState as? UsbConnectionState.Connected)?.device
     // Home lists only physically connected devices that have an implemented driver.
-    val connectedDrivers = remember(drivers, connectedSummary) {
-        drivers.filter { d -> connectedSummary?.matchedDriver?.profile?.id == d.profile.id }
+    val connectedDrivers = remember(drivers, connectedSummary, connectedSessions) {
+        drivers.filter { d ->
+            connectedSessions.containsKey(d.profile.id) ||
+                connectedSummary?.matchedDriver?.profile?.id == d.profile.id
+        }
     }
     val onlineCount = connectedDrivers.size
     val supportedDiscovered = remember(discoveredDevices) { discoveredDevices.filter { it.matchedDriver != null } }
@@ -233,7 +237,7 @@ fun HomeScreen(
                             pair.forEach { drv ->
                                 HomeDeviceCard(
                                     driver = drv,
-                                    connectionState = connectionState,
+                                    connectionState = connectedSessions[drv.profile.id] ?: connectionState,
                                     info = deviceInfoMap[drv.profile.id],
                                     activeProfileIndex = activeProfileIndex,
                                     profiles = profiles,
@@ -253,7 +257,7 @@ fun HomeScreen(
                     connectedDrivers.forEach { drv ->
                         HomeDeviceCard(
                             driver = drv,
-                            connectionState = connectionState,
+                            connectionState = connectedSessions[drv.profile.id] ?: connectionState,
                             info = deviceInfoMap[drv.profile.id],
                             activeProfileIndex = activeProfileIndex,
                             profiles = profiles,
@@ -363,7 +367,6 @@ private fun HomeDeviceCard(
     val p = driver.profile
     val connectedSummary = (connectionState as? UsbConnectionState.Connected)?.device
     val isOnline = connectedSummary?.matchedDriver?.profile?.id == p.id
-    val isAwaiting = (connectionState as? UsbConnectionState.AwaitingPermission)?.device?.matchedDriver?.profile?.id == p.id
     val kindLabel = if (p.kind == DeviceKind.MOUSE) s.deviceKindMouse else s.deviceKindKeyboard
 
     Surface(
@@ -422,8 +425,7 @@ private fun HomeDeviceCard(
                 ) {
                     ConnectionBadge(
                         isOnline = isOnline,
-                        linkRole = connectedSummary?.linkRole,
-                        isAwaitingPermission = isAwaiting
+                        linkRole = connectedSummary?.linkRole
                     )
                     BatteryIndicator(
                         percent = info?.batteryPercent,

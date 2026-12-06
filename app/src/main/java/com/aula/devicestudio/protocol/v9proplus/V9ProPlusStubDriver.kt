@@ -66,6 +66,53 @@ class V9ProPlusStubDriver : DeviceDriver {
         private val CHUNK_OFFSETS = intArrayOf(0x00, 0x18, 0x30, 0x48, 0x60, 0x78)
         private val CHUNK_LENGTHS = intArrayOf(0x18, 0x18, 0x18, 0x18, 0x18, 0x08)
 
+        private val DEFAULT_BUTTON_CODES = listOf(
+            byteArrayOf(0x10, 0x01, 0x00), // 0: LMB
+            byteArrayOf(0x10, 0x02, 0x00), // 1: RMB
+            byteArrayOf(0x10, 0x04, 0x00), // 2: MMB
+            byteArrayOf(0x10, 0x08, 0x00), // 3: Back
+            byteArrayOf(0x10, 0x10, 0x00), // 4: Forward
+            byteArrayOf(0x13, 0x03, 0x00)  // 5: DPI Cycle
+        )
+
+        private val BUTTON_KEY_TO_BYTES: Map<String, ByteArray> = mapOf(
+            "lmb" to byteArrayOf(0x10, 0x01, 0x00),
+            "rmb" to byteArrayOf(0x10, 0x02, 0x00),
+            "mmb" to byteArrayOf(0x10, 0x04, 0x00),
+            "back" to byteArrayOf(0x10, 0x08, 0x00),
+            "fwd" to byteArrayOf(0x10, 0x10, 0x00),
+            "dpi" to byteArrayOf(0x13, 0x03, 0x00),
+            "disable" to byteArrayOf(0x00, 0x00, 0x00)
+        )
+
+        fun encodeButtonsPayload(assignments: Map<*, *>): ByteArray {
+            val out = ByteArray(18)
+            for (slot in 0 until 6) {
+                val key = assignments[slot] as? String
+                val code = (if (key != null && key != "default") BUTTON_KEY_TO_BYTES[key] else null)
+                    ?: DEFAULT_BUTTON_CODES[slot]
+                System.arraycopy(code, 0, out, slot * 3, 3)
+            }
+            return out
+        }
+
+        fun decodeButtonsPayload(rxBody: ByteArray): Map<Int, String> {
+            val result = linkedMapOf<Int, String>()
+            if (rxBody.size < 7 + 18) return result
+            for (slot in 0 until 6) {
+                val b0 = rxBody[7 + slot * 3]
+                val b1 = rxBody[7 + slot * 3 + 1]
+                val b2 = rxBody[7 + slot * 3 + 2]
+                val def = DEFAULT_BUTTON_CODES[slot]
+                if (b0 == def[0] && b1 == def[1] && b2 == def[2]) continue
+                val matched = BUTTON_KEY_TO_BYTES.entries.firstOrNull { (_, code) ->
+                    code[0] == b0 && code[1] == b1 && code[2] == b2
+                }?.key
+                if (matched != null) result[slot] = matched
+            }
+            return result
+        }
+
         fun buildPacket(cmd: Int, lenOrSub: Int, offset: Int = 0, data: ByteArray = ByteArray(0)): ByteArray {
             val pkt = ByteArray(REPORT_TOTAL_SIZE)
             pkt[0] = REPORT_ID.toByte()
@@ -274,7 +321,11 @@ class V9ProPlusStubDriver : DeviceDriver {
     ): FeatureApplyOutcome {
         return when (feature) {
             DeviceFeature.MOUSE_BUTTONS -> {
-                val payload = value as? ByteArray ?: return FeatureApplyOutcome.Failed("Button payload phải là ByteArray")
+                val payload = when (value) {
+                    is ByteArray -> value
+                    is Map<*, *> -> encodeButtonsPayload(value)
+                    else -> return FeatureApplyOutcome.Failed("Button payload không hợp lệ")
+                }
                 sendCmd(transport, CMD_BEGIN)
                 val rx = sendCmd(transport, CMD_BTN_WRITE, 0x18, 0x00, payload)
                 sendCmd(transport, CMD_END)
@@ -324,15 +375,34 @@ class V9ProPlusStubDriver : DeviceDriver {
         linkRole: LinkRole,
         feature: DeviceFeature
     ): FeatureReadOutcome {
-        val cfg = readConfig128(transport) ?: return FeatureReadOutcome.Failed("Không đọc được config128")
         return when (feature) {
-            DeviceFeature.MOUSE_DPI_STAGES -> FeatureReadOutcome.Value(cfg[OFF_DPI_LED_MODE].toInt() and 0xFF)
-            DeviceFeature.MOUSE_POLLING_RATE -> FeatureReadOutcome.Value(
-                mapOf(
-                    "debounceMs" to (cfg[OFF_DEBOUNCE_MS].toInt() and 0xFF),
-                    "sleepSeconds" to (((cfg[OFF_SLEEP_HI].toInt() and 0xFF) shl 8) or (cfg[OFF_SLEEP_LO].toInt() and 0xFF))
+            DeviceFeature.MOUSE_BUTTONS -> {
+                sendCmd(transport, CMD_BEGIN)
+                val rx = sendCmd(transport, CMD_BTN_READ_A, 0x18, 0x00)
+                sendCmd(transport, CMD_END)
+                if (rx == null) FeatureReadOutcome.Failed("Không đọc được keymap chuột")
+                else FeatureReadOutcome.Value(decodeButtonsPayload(rx))
+            }
+            DeviceFeature.MOUSE_DPI_STAGES -> {
+                val cfg = readConfig128(transport) ?: return FeatureReadOutcome.Failed("Không đọc được config128")
+                FeatureReadOutcome.Value(cfg[OFF_DPI_LED_MODE].toInt() and 0xFF)
+            }
+            DeviceFeature.MOUSE_POLLING_RATE -> {
+                val cfg = readConfig128(transport) ?: return FeatureReadOutcome.Failed("Không đọc được config128")
+                FeatureReadOutcome.Value(
+                    mapOf(
+                        "ledMode" to (cfg[OFF_LED_MODE].toInt() and 0xFF),
+                        "ledBrightness" to (cfg[OFF_LED_BRIGHTNESS].toInt() and 0xFF),
+                        "ledSpeed" to (cfg[OFF_LED_SPEED].toInt() and 0xFF),
+                        "activeStage" to (cfg[OFF_ACTIVE_STAGE].toInt() and 0xFF),
+                        "debounceMs" to (cfg[OFF_DEBOUNCE_MS].toInt() and 0xFF),
+                        "sleepSeconds" to (((cfg[OFF_SLEEP_HI].toInt() and 0xFF) shl 8) or (cfg[OFF_SLEEP_LO].toInt() and 0xFF)),
+                        "dpiLedMode" to (cfg[OFF_DPI_LED_MODE].toInt() and 0xFF),
+                        "dpiLedBrightness" to (cfg[OFF_DPI_LED_BRIGHTNESS].toInt() and 0xFF),
+                        "dpiLedSpeed" to (cfg[OFF_DPI_LED_SPEED].toInt() and 0xFF)
+                    )
                 )
-            )
+            }
             else -> FeatureReadOutcome.Unsupported
         }
     }

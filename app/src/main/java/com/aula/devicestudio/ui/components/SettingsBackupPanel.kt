@@ -150,19 +150,6 @@ fun SettingsBackupPanel(
                     onSelect = { updateSetting("response", it) }
                 )
             }
-
-            SettingsCard(
-                title = s.cfgHostIntegrationTitle,
-                headerRight = { UnintegratedBadge(s.cfgHostUnintegratedBadge) }
-            ) {
-                StudioToggle(
-                    label = s.cfgBlackoutLabel,
-                    description = s.cfgBlackoutDesc,
-                    checked = displayBlackoutPreview,
-                    onCheckedChange = { displayBlackoutPreview = it },
-                    enabled = false
-                )
-            }
         },
         rightContent = {
             SettingsCard(

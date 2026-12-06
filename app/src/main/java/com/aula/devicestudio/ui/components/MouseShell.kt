@@ -99,6 +99,34 @@ fun MouseShell(
     val featureStates by liveApplyEngine.featureStates.collectAsState()
     val dpiSyncState = featureStates[driver.profile.id to DeviceFeature.MOUSE_DPI]
         ?: liveApplyEngine.stateFor(driver, DeviceFeature.MOUSE_DPI)
+    val perfReadback = featureStates[driver.profile.id to DeviceFeature.MOUSE_POLLING_RATE]?.readbackValue as? Map<*, *>
+    val buttonsReadback = featureStates[driver.profile.id to DeviceFeature.MOUSE_BUTTONS]?.readbackValue as? Map<*, *>
+
+    androidx.compose.runtime.LaunchedEffect(perfReadback) {
+        if (perfReadback != null) {
+            draft = draft.copy(
+                ledMode = (perfReadback["ledMode"] as? Number)?.toInt() ?: draft.ledMode,
+                ledBrightness = (perfReadback["ledBrightness"] as? Number)?.toInt() ?: draft.ledBrightness,
+                ledSpeed = (perfReadback["ledSpeed"] as? Number)?.toInt() ?: draft.ledSpeed,
+                activeDpiStage = (perfReadback["activeStage"] as? Number)?.toInt() ?: draft.activeDpiStage,
+                clickDebounceMs = (perfReadback["debounceMs"] as? Number)?.toInt() ?: draft.clickDebounceMs,
+                sleepSeconds = (perfReadback["sleepSeconds"] as? Number)?.toInt() ?: draft.sleepSeconds,
+                dpiLedMode = (perfReadback["dpiLedMode"] as? Number)?.toInt() ?: draft.dpiLedMode,
+                dpiLedBrightness = (perfReadback["dpiLedBrightness"] as? Number)?.toInt() ?: draft.dpiLedBrightness,
+                dpiLedSpeed = (perfReadback["dpiLedSpeed"] as? Number)?.toInt() ?: draft.dpiLedSpeed
+            )
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(buttonsReadback) {
+        if (buttonsReadback != null) {
+            val mapped = buttonsReadback.entries.mapNotNull { (k, v) ->
+                val slot = (k as? Number)?.toInt() ?: return@mapNotNull null
+                val act = v as? String ?: return@mapNotNull null
+                slot to act
+            }.toMap()
+            draft = draft.copy(buttonAssignments = mapped)
+        }
+    }
     val connected = connectionState as? UsbConnectionState.Connected
     val isOnline = connected?.device?.matchedDriver?.profile?.id == driver.profile.id
     val linkRole = connected?.device?.linkRole
@@ -170,7 +198,14 @@ fun MouseShell(
                 driver = driver,
                 draft = draft,
                 macros = macros,
-                onUpdateDraft = { draft = it }
+                onUpdateDraft = { draft = it },
+                onApplyButtons = { assignments ->
+                    liveApplyEngine.submit(
+                        driver = driver,
+                        feature = DeviceFeature.MOUSE_BUTTONS,
+                        value = assignments
+                    )
+                }
             )
             MouseTab.PERFORMANCE -> MousePerformanceSection(
                 draft = draft,
@@ -260,9 +295,6 @@ private fun MouseOverviewSection(
                                 percent = deviceInfo?.batteryPercent,
                                 charging = deviceInfo?.charging ?: false
                             )
-                            if (!p.verified) {
-                                UnintegratedBadge(s.mouseStubBadge)
-                            }
                         }
                         Spacer(Modifier.height(4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -555,7 +587,8 @@ private fun MouseButtonsSection(
     driver: DeviceDriver,
     draft: MouseUiDraftState,
     macros: List<UserMacro>,
-    onUpdateDraft: (MouseUiDraftState) -> Unit
+    onUpdateDraft: (MouseUiDraftState) -> Unit,
+    onApplyButtons: (Map<Int, String>) -> Unit = {}
 ) {
     val s = I18n.S
     val slots = remember { MouseUiDraftState.DEFAULT_BUTTON_SLOTS }
@@ -585,11 +618,13 @@ private fun MouseButtonsSection(
                 title = s.btnLayoutTitle,
                 subtitle = s.btnLayoutSubtitle,
                 headerRight = {
-                    UnintegratedBadge(s.commonUiShellShort)
                     SecondaryActionButton(
                         text = s.btnResetDefaults,
                         icon = Icons.Default.Restore,
-                        onClick = { onUpdateDraft(draft.copy(buttonAssignments = emptyMap())) }
+                        onClick = {
+                            onUpdateDraft(draft.copy(buttonAssignments = emptyMap()))
+                            onApplyButtons(emptyMap())
+                        }
                     )
                 }
             ) {
@@ -690,6 +725,7 @@ private fun MouseButtonsSection(
                                             draft.buttonAssignments + (selectedSlot.slot to key)
                                         }
                                         onUpdateDraft(draft.copy(buttonAssignments = next))
+                                        onApplyButtons(next)
                                     },
                                 color = when {
                                     isChosen -> StudioColors.PrimaryGlow
@@ -743,8 +779,7 @@ private fun MousePerformanceSection(
         rightWeight = 1f,
         leftContent = {
             SettingsCard(
-                title = s.perfPollingCardTitle,
-                headerRight = { UnintegratedBadge(s.commonUiShellShort) }
+                title = s.perfPollingCardTitle
             ) {
                 Text(text = s.perfReportRateLabel, fontSize = 12.sp, color = StudioColors.TextSecondary)
                 FlowRow(
@@ -793,8 +828,7 @@ private fun MousePerformanceSection(
             }
 
             SettingsCard(
-                title = s.perfDebouncePowerTitle,
-                headerRight = { UnintegratedBadge(s.commonUiShellShort) }
+                title = s.perfDebouncePowerTitle
             ) {
                 StudioSlider(
                     label = s.perfClickDebounceLabel,
@@ -825,22 +859,69 @@ private fun MousePerformanceSection(
                 )
 
                 StudioSelect(
-                    label = s.perfReceiverLedLabel,
-                    options = listOf(
-                        0 to s.perfRecConnBattery,
-                        1 to s.perfRecPollingColor,
-                        2 to s.perfRecBatteryWarn,
-                        3 to s.perfRecLedOff
-                    ),
-                    selected = draft.receiverLedMode,
-                    onSelect = { onUpdateDraft(draft.copy(receiverLedMode = it)) }
+                    label = s.dpiLedTitle,
+                    options = listOf(0 to "Off", 1 to "Steady", 2 to "Breathing"),
+                    selected = draft.dpiLedMode,
+                    onSelect = {
+                        onUpdateDraft(draft.copy(dpiLedMode = it))
+                        onApplySetting(mapOf("dpiLedMode" to it), 0L)
+                    }
                 )
+                SettingRow(label = "DPI LED Brightness", description = null) {
+                    SegmentedControl(
+                        options = listOf(0 to "Low", 1 to "Mid", 2 to "High"),
+                        selected = draft.dpiLedBrightness,
+                        onSelect = {
+                            onUpdateDraft(draft.copy(dpiLedBrightness = it))
+                            onApplySetting(mapOf("dpiLedBrightness" to it), 0L)
+                        }
+                    )
+                }
+                SettingRow(label = "DPI LED Speed", description = null) {
+                    SegmentedControl(
+                        options = listOf(0 to "Slow", 1 to "Mid", 2 to "Fast"),
+                        selected = draft.dpiLedSpeed,
+                        onSelect = {
+                            onUpdateDraft(draft.copy(dpiLedSpeed = it))
+                            onApplySetting(mapOf("dpiLedSpeed" to it), 0L)
+                        }
+                    )
+                }
+                HorizontalDivider(color = StudioColors.Border)
+                StudioSelect(
+                    label = "Mouse LED Mode",
+                    options = (0..5).map { it to "Mode $it" },
+                    selected = draft.ledMode,
+                    onSelect = {
+                        onUpdateDraft(draft.copy(ledMode = it))
+                        onApplySetting(mapOf("ledMode" to it), 0L)
+                    }
+                )
+                SettingRow(label = "Mouse LED Brightness", description = null) {
+                    SegmentedControl(
+                        options = listOf(0 to "Low", 1 to "High"),
+                        selected = draft.ledBrightness,
+                        onSelect = {
+                            onUpdateDraft(draft.copy(ledBrightness = it))
+                            onApplySetting(mapOf("ledBrightness" to it), 0L)
+                        }
+                    )
+                }
+                SettingRow(label = "Mouse LED Speed", description = null) {
+                    SegmentedControl(
+                        options = listOf(0 to "0", 1 to "1", 2 to "2", 3 to "3"),
+                        selected = draft.ledSpeed,
+                        onSelect = {
+                            onUpdateDraft(draft.copy(ledSpeed = it))
+                            onApplySetting(mapOf("ledSpeed" to it), 0L)
+                        }
+                    )
+                }
             }
         },
         rightContent = {
             SettingsCard(
-                title = s.perfCalibrationTitle,
-                headerRight = { UnintegratedBadge(s.commonUiShellShort) }
+                title = s.perfCalibrationTitle
             ) {
                 SettingRow(label = s.perfLodLabel, description = s.perfLodDesc) {
                     SegmentedControl(
@@ -871,8 +952,7 @@ private fun MousePerformanceSection(
             }
 
             SettingsCard(
-                title = s.perfRapidFireTitle,
-                headerRight = { UnintegratedBadge(s.commonUiShellShort) }
+                title = s.perfRapidFireTitle
             ) {
                 SettingRow(label = s.perfFireCountLabel, description = s.perfFireCountDesc) {
                     SegmentedControl(

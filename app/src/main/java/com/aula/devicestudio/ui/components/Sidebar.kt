@@ -68,6 +68,7 @@ fun Sidebar(
     selectedDriverId: String,
     drivers: List<DeviceDriver>,
     connectionState: UsbConnectionState,
+    connectedSessions: Map<String, UsbConnectionState.Connected> = emptyMap(),
     discoveredDevices: List<UsbDeviceSummary>,
     deviceInfoMap: Map<String, DeviceInfoResult>,
     collapsed: Boolean,
@@ -146,7 +147,8 @@ fun Sidebar(
             ) {
                 sortedDrivers.forEach { driver ->
                     val profile = driver.profile
-                    val matchedConn = connectedSummary?.takeIf { it.matchedDriver?.profile?.id == profile.id }
+                    val matchedConn = connectedSessions[profile.id]?.device
+                        ?: connectedSummary?.takeIf { it.matchedDriver?.profile?.id == profile.id }
                     val matchedDiscovered = discoveredDevices.firstOrNull { it.matchedDriver?.profile?.id == profile.id }
                     val isOnline = matchedConn != null
                     val isPluggedUnclaimed = !isOnline && matchedDiscovered != null

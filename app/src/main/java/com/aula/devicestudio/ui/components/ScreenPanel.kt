@@ -473,49 +473,6 @@ fun ScreenPanel(
                     )
                 }
             }
-
-            SettingsCard(
-                title = s.screenLibraryTitle,
-                subtitle = s.screenLibrarySubtitle,
-                headerRight = { UnintegratedBadge(s.screenLibraryUnintegrated) }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    listOf(s.screenLibSlot1, s.screenLibSlot2, s.screenLibEmpty).forEachIndexed { idx, label ->
-                        Surface(
-                            modifier = Modifier.weight(1f),
-                            color = StudioColors.InputBg,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(
-                                1.dp,
-                                if (idx + 1 == activeSlot) StudioColors.Primary.copy(alpha = 0.6f) else StudioColors.Border
-                            )
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Image,
-                                    contentDescription = null,
-                                    tint = StudioColors.TextMuted,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Text(
-                                    text = label,
-                                    fontSize = 11.sp,
-                                    color = StudioColors.TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
         }
     )
 }

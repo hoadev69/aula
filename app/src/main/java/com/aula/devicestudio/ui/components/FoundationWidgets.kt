@@ -748,8 +748,7 @@ fun StatusBadge(
 @Composable
 fun ConnectionBadge(
     isOnline: Boolean,
-    linkRole: LinkRole? = null,
-    isAwaitingPermission: Boolean = false
+    linkRole: LinkRole? = null
 ) {
     val s = I18n.S
     when {
@@ -759,13 +758,6 @@ fun ConnectionBadge(
                 text = if (isUsb) s.statusUsbWired else s.statusWireless24G,
                 color = StudioColors.AccentGreen,
                 icon = if (isUsb) Icons.Default.Cable else Icons.Default.Radio
-            )
-        }
-        isAwaitingPermission -> {
-            StatusBadge(
-                text = s.statusAwaitingPermission,
-                color = StudioColors.AccentAmber,
-                icon = Icons.Default.Info
             )
         }
         else -> {

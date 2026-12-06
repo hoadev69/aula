@@ -79,8 +79,7 @@ data class UsbDeviceSummary(
 
 sealed class UsbConnectionState {
     data object Disconnected : UsbConnectionState()
-    data class AwaitingPermission(val device: UsbDeviceSummary) : UsbConnectionState()
-    /** Permission denied or open/claim failed; never shown as connected. */
+    /** Open failed; never shown as connected. */
     data class Failed(val device: UsbDeviceSummary?, val reason: String) : UsbConnectionState()
     data class Connected(
         val device: UsbDeviceSummary,
@@ -159,6 +158,20 @@ class UsbHostManager(private val context: Context) {
     private var rootActiveInterfaceId: Int = -1
     private var rootNodesByInterface: Map<Int, HidrawDeviceInfo> = emptyMap()
 
+    private data class RootDeviceSession(
+        val device: UsbDevice,
+        val summary: UsbDeviceSummary,
+        val mainNodeId: String,
+        val activeInterfaceIndex: Int,
+        val activeInterfaceId: Int,
+        val nodesByInterface: Map<Int, HidrawDeviceInfo>,
+        val connectedState: UsbConnectionState.Connected
+    )
+
+    private val rootSessions = linkedMapOf<Int, RootDeviceSession>()
+    private val _connectedSessions = MutableStateFlow<Map<String, UsbConnectionState.Connected>>(emptyMap())
+    val connectedSessions: StateFlow<Map<String, UsbConnectionState.Connected>> = _connectedSessions.asStateFlow()
+
     data class SecondaryInterfaceHandle(
         val interfaceIndex: Int,
         val interfaceId: Int,
@@ -222,13 +235,21 @@ class UsbHostManager(private val context: Context) {
                         deniedDeviceIds.remove(device.deviceId)
                         if (fallbackDeviceId == device.deviceId) fallbackDeviceId = null
                     }
-                    val awaiting = (_connectionState.value as? UsbConnectionState.AwaitingPermission)?.device?.device
-                    if (device != null && activeDevice?.deviceId == device.deviceId) {
-                        disconnect()
-                        scanAndConnect()
-                    } else if (device != null && awaiting?.deviceId == device.deviceId) {
-                        if (!restoreFallbackIfPresent()) {
-                            _connectionState.value = UsbConnectionState.Disconnected
+                    if (device != null && rootSessions.containsKey(device.deviceId)) {
+                        val wasActive = activeDevice?.deviceId == device.deviceId
+                        val removed = synchronized(transferLock) { rootSessions.remove(device.deviceId) }
+                        if (removed != null) {
+                            rootScope.launch { rootHidService.close(removed.mainNodeId) }
+                        }
+                        if (wasActive) {
+                            val next = synchronized(transferLock) { rootSessions.values.firstOrNull() }
+                            if (next != null) {
+                                activateSession(next)
+                            } else {
+                                disconnect()
+                            }
+                        } else {
+                            publishConnectedSessions()
                             refreshDeviceList()
                         }
                     } else {
@@ -292,7 +313,6 @@ class UsbHostManager(private val context: Context) {
 
         val state = _connectionState.value
         val activeConnected = (state as? UsbConnectionState.Connected)?.device?.toCandidate()
-        val activeAwaiting = (state as? UsbConnectionState.AwaitingPermission)?.device?.toCandidate()
         val supported = summaries.filter { it.matchedDriver != null }
 
         if (preferredDevice != null && supported.none { it.device.deviceId == preferredDevice.deviceId }) {
@@ -304,38 +324,36 @@ class UsbHostManager(private val context: Context) {
             return
         }
 
-        when (
-            val plan = planUsbScan(
-                activeConnected = activeConnected,
-                activeAwaiting = activeAwaiting,
-                candidates = summaries.map { it.toCandidate() },
-                preferredDeviceId = preferredDevice?.deviceId,
-                deniedDeviceIds = deniedDeviceIds,
-                userInitiated = userInitiated,
-            )
-        ) {
-            UsbScanPlan.None -> return
-            UsbScanPlan.DisconnectStale -> {
-                disconnect()
-                scanAndConnect(preferredDevice = preferredDevice, userInitiated = userInitiated)
-                return
-            }
-            is UsbScanPlan.Connect -> {
-                val target = supported.firstOrNull { it.device.deviceId == plan.targetDeviceId } ?: return
-                fallbackDeviceId = if (plan.isUpgradeFromDongle) {
-                    activeConnected?.deviceId
-                } else {
-                    null
+        // Prune detached sessions
+        val presentIds = summaries.map { it.device.deviceId }.toSet()
+        val staleSessions = synchronized(transferLock) {
+            val stale = rootSessions.keys.filter { it !in presentIds }.mapNotNull { rootSessions.remove(it) }
+            stale
+        }
+        if (staleSessions.isNotEmpty()) {
+            rootScope.launch { staleSessions.forEach { rootHidService.close(it.mainNodeId) } }
+            publishConnectedSessions()
+        }
+
+        if (preferredDevice != null) {
+            val target = supported.firstOrNull { it.device.deviceId == preferredDevice.deviceId } ?: return
+            if (userInitiated) deniedDeviceIds.remove(target.device.deviceId)
+            connectToDevice(target.device)
+            return
+        }
+
+        // Auto-connect ALL supported devices simultaneously
+        val toOpen = supported.filter { dev ->
+            val drvId = dev.matchedDriver?.profile?.id
+            val existing = synchronized(transferLock) { rootSessions[dev.device.deviceId] }
+            val sameDriverUsbUpgrade = drvId != null && dev.linkRole == LinkRole.USB &&
+                synchronized(transferLock) {
+                    rootSessions.values.any { it.summary.matchedDriver?.profile?.id == drvId && it.summary.linkRole == LinkRole.DONGLE }
                 }
-                if (plan.isUpgradeFromDongle) {
-                    log(
-                        LogLevel.INFO,
-                        "Phát hiện USB có dây (${formatVidPid(target.device)}), chuyển từ ${LinkRole.DONGLE.label} sang ${LinkRole.USB.label}."
-                    )
-                }
-                if (userInitiated) deniedDeviceIds.remove(target.device.deviceId)
-                connectToDevice(target.device)
-            }
+            (existing == null || sameDriverUsbUpgrade) && (userInitiated || dev.device.deviceId !in deniedDeviceIds)
+        }
+        if (toOpen.isNotEmpty()) {
+            connectAllViaRootHidraw(toOpen.map { it.device })
         }
     }
 
@@ -351,18 +369,69 @@ class UsbHostManager(private val context: Context) {
         fallbackDeviceId = null
         val device = usbManager.deviceList.values.firstOrNull { it.deviceId == id } ?: return false
         log(LogLevel.INFO, "Khôi phục kết nối dự phòng: ${formatVidPid(device)}")
-        connectViaRootHidraw(device)
+        connectAllViaRootHidraw(listOf(device), makeLastActive = true)
         return true
     }
 
     fun connectToDevice(device: UsbDevice) {
         deniedDeviceIds.remove(device.deviceId)
-        connectViaRootHidraw(device)
+        val existing = synchronized(transferLock) { rootSessions[device.deviceId] }
+        if (existing != null) {
+            activateSession(existing)
+            return
+        }
+        connectAllViaRootHidraw(listOf(device), makeLastActive = true)
     }
 
+    private fun publishConnectedSessions() {
+        val map = synchronized(transferLock) {
+            rootSessions.values
+                .mapNotNull { s -> s.summary.matchedDriver?.profile?.id?.let { it to s.connectedState } }
+                .toMap()
+        }
+        _connectedSessions.value = map
+    }
 
-    private fun connectViaRootHidraw(device: UsbDevice) {
-        val summary = buildDeviceSummary(device)
+    private fun activateSession(session: RootDeviceSession) {
+        synchronized(transferLock) {
+            releaseSecondaryInterfaceInternal()
+            activeDevice = session.device
+            rootActiveDeviceId = session.mainNodeId
+            rootActiveInterfaceId = session.activeInterfaceId
+            rootNodesByInterface = session.nodesByInterface
+            _connectionState.value = session.connectedState
+        }
+        publishConnectedSessions()
+    }
+
+    fun <T> withSession(driverId: String, block: () -> T): T {
+        synchronized(transferLock) {
+            val target = rootSessions.values.firstOrNull { it.summary.matchedDriver?.profile?.id == driverId }
+                ?: return block()
+            val prevDevice = activeDevice
+            val prevMain = rootActiveDeviceId
+            val prevSec = rootSecondaryDeviceId
+            val prevIf = rootActiveInterfaceId
+            val prevNodes = rootNodesByInterface
+            return try {
+                activeDevice = target.device
+                rootActiveDeviceId = target.mainNodeId
+                rootSecondaryDeviceId = null
+                rootActiveInterfaceId = target.activeInterfaceId
+                rootNodesByInterface = target.nodesByInterface
+                block()
+            } finally {
+                activeDevice = prevDevice
+                rootActiveDeviceId = prevMain
+                rootSecondaryDeviceId = prevSec
+                rootActiveInterfaceId = prevIf
+                rootNodesByInterface = prevNodes
+            }
+        }
+    }
+
+    private fun connectAllViaRootHidraw(devices: List<UsbDevice>, makeLastActive: Boolean = false) {
+        if (devices.isEmpty()) return
         rootConnectJob?.cancel()
         rootConnectJob = rootScope.launch {
             val nodes = rootHidService.enumerateDevices().getOrElse { err ->
@@ -370,65 +439,83 @@ class UsbHostManager(private val context: Context) {
                     it == RootErrorCode.ROOT_BINARY_NOT_FOUND || it == RootErrorCode.ROOT_PERMISSION_DENIED
                 }?.let { " (cần cấp quyền Root: $it)" } ?: ""
                 log(LogLevel.ERROR, "Root HIDRAW lỗi$hint: ${err.message}")
+                val firstSummary = buildDeviceSummary(devices.first())
                 if (!restoreFallbackIfPresent()) {
-                    _connectionState.value = UsbConnectionState.Failed(summary, "Root HIDRAW failed$hint: ${err.message}")
+                    _connectionState.value = UsbConnectionState.Failed(firstSummary, "Root HIDRAW failed$hint: ${err.message}")
                 }
                 return@launch
             }
 
-            val matchingNodes = nodes.filter { it.vendorId == device.vendorId && it.productId == device.productId }
-            val byIface = matchingNodes.mapNotNull { n -> n.interfaceNumber?.let { it to n } }.toMap()
-            val bestIdx = resolveBestInterfaceIndex(summary)
-            val bestIfaceId = summary.interfaces.getOrNull(bestIdx)?.id ?: bestIdx
-            val targetNode = byIface[bestIfaceId]
-                ?: byIface[bestIdx]
-                ?: matchingNodes.firstOrNull { node ->
-                    val prefPage = summary.matchedUsbRule?.preferredUsagePage ?: return@firstOrNull false
-                    node.parsedDescriptor?.collections?.any { it.usagePage == prefPage } == true
-                }
-                ?: matchingNodes.firstOrNull()
+            var lastOpened: RootDeviceSession? = null
+            for (device in devices) {
+                val summary = buildDeviceSummary(device)
+                val matchingNodes = nodes.filter { it.vendorId == device.vendorId && it.productId == device.productId }
+                val byIface = matchingNodes.mapNotNull { n -> n.interfaceNumber?.let { it to n } }.toMap()
+                val bestIdx = resolveBestInterfaceIndex(summary)
+                val bestIfaceId = summary.interfaces.getOrNull(bestIdx)?.id ?: bestIdx
+                val targetNode = byIface[bestIfaceId]
+                    ?: byIface[bestIdx]
+                    ?: matchingNodes.firstOrNull { node ->
+                        val prefPage = summary.matchedUsbRule?.preferredUsagePage ?: return@firstOrNull false
+                        node.parsedDescriptor?.collections?.any { it.usagePage == prefPage } == true
+                    }
+                    ?: matchingNodes.firstOrNull()
 
-            if (targetNode == null) {
-                log(LogLevel.ERROR, "Không tìm thấy /dev/hidraw* cho ${summary.vidHex}:${summary.pidHex}.")
-                if (!restoreFallbackIfPresent()) {
-                    _connectionState.value = UsbConnectionState.Failed(summary, "No hidraw node found")
+                if (targetNode == null) {
+                    log(LogLevel.ERROR, "Không tìm thấy /dev/hidraw* cho ${summary.vidHex}:${summary.pidHex}.")
+                    continue
                 }
-                return@launch
-            }
-
-            val openRes = rootHidService.open(targetNode.deviceId)
-            if (openRes.isFailure) {
-                val msg = openRes.exceptionOrNull()?.message ?: "unknown error"
-                log(LogLevel.ERROR, "Root mở ${targetNode.nodePath} thất bại: $msg")
-                if (!restoreFallbackIfPresent()) {
-                    _connectionState.value = UsbConnectionState.Failed(summary, "Root open failed: $msg")
+                val openRes = rootHidService.open(targetNode.deviceId)
+                if (openRes.isFailure) {
+                    log(LogLevel.ERROR, "Root mở ${targetNode.nodePath} thất bại: ${openRes.exceptionOrNull()?.message}")
+                    continue
                 }
-                return@launch
-            }
-
-            val ifaceInfo = summary.interfaces.getOrNull(bestIdx) ?: run {
-                log(LogLevel.ERROR, "Thiết bị không có UsbInterface nào.")
-                return@launch
-            }
-            synchronized(transferLock) {
-                closeInternal()
-                activeDevice = device
-                rootActiveDeviceId = targetNode.deviceId
-                rootActiveInterfaceId = targetNode.interfaceNumber ?: ifaceInfo.id
-                rootNodesByInterface = byIface
-                fallbackDeviceId = null
-                _connectionState.value = UsbConnectionState.Connected(
+                val ifaceInfo = summary.interfaces.getOrNull(bestIdx) ?: continue
+                val connState = UsbConnectionState.Connected(
                     device = summary,
                     activeInterfaceIndex = bestIdx,
                     activeInterface = ifaceInfo,
                     hasOutEndpoint = true,
                     hasInEndpoint = true
                 )
+                val session = RootDeviceSession(
+                    device = device,
+                    summary = summary,
+                    mainNodeId = targetNode.deviceId,
+                    activeInterfaceIndex = bestIdx,
+                    activeInterfaceId = targetNode.interfaceNumber ?: ifaceInfo.id,
+                    nodesByInterface = byIface,
+                    connectedState = connState
+                )
+                synchronized(transferLock) {
+                    // Replace older dongle session if same driver upgrades to wired USB
+                    val drvId = summary.matchedDriver?.profile?.id
+                    if (drvId != null) {
+                        val oldKeys = rootSessions.values
+                            .filter { it.summary.matchedDriver?.profile?.id == drvId && it.device.deviceId != device.deviceId }
+                            .map { it.device.deviceId to it.mainNodeId }
+                        oldKeys.forEach { (oldId, oldNode) ->
+                            rootSessions.remove(oldId)
+                            rootScope.launch { rootHidService.close(oldNode) }
+                        }
+                    }
+                    rootSessions[device.deviceId] = session
+                }
+                lastOpened = session
+                log(
+                    LogLevel.INFO,
+                    "Root HIDRAW: Đã mở ${targetNode.nodePath} (${summary.vidHex}:${summary.pidHex} if${session.activeInterfaceId}) — giữ nguyên con trỏ/bàn phím."
+                )
             }
-            log(
-                LogLevel.INFO,
-                "Root HIDRAW: Đã mở ${targetNode.nodePath} (${summary.vidHex}:${summary.pidHex} if$rootActiveInterfaceId) — giữ nguyên con trỏ/bàn phím."
-            )
+            publishConnectedSessions()
+            val targetActive = when {
+                makeLastActive && lastOpened != null -> lastOpened
+                activeDevice == null && lastOpened != null -> synchronized(transferLock) { rootSessions.values.firstOrNull() }
+                else -> null
+            }
+            if (targetActive != null) {
+                activateSession(targetActive)
+            }
         }
     }
 
@@ -506,14 +593,18 @@ class UsbHostManager(private val context: Context) {
 
     private fun closeInternal() {
         releaseSecondaryInterfaceInternal()
+        val prevSessions = rootSessions.values.map { it.mainNodeId }.toSet()
+        rootSessions.clear()
         val prevRoot = rootActiveDeviceId
         rootActiveDeviceId = null
         rootActiveInterfaceId = -1
         rootNodesByInterface = emptyMap()
-        if (prevRoot != null) {
-            rootScope.launch { rootHidService.close(prevRoot) }
+        val toClose = (prevSessions + listOfNotNull(prevRoot))
+        if (toClose.isNotEmpty()) {
+            rootScope.launch { toClose.forEach { rootHidService.close(it) } }
         }
         activeDevice = null
+        _connectedSessions.value = emptyMap()
     }
 
     private fun releaseSecondaryInterfaceInternal() {

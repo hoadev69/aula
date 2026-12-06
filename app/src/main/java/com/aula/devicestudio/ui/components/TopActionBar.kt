@@ -94,31 +94,6 @@ fun ProfileToolbar(
                 minWidth = 156.dp
             )
 
-            ToolbarGhostIconButton(
-                icon = Icons.Default.Edit,
-                tooltip = s.profileRenameTooltip,
-                enabled = false,
-                onClick = { onPlaceholderNotice(s.profileRenameNotice) }
-            )
-            ToolbarGhostIconButton(
-                icon = Icons.Default.Add,
-                tooltip = s.profileCreateTooltip,
-                enabled = false,
-                onClick = { onPlaceholderNotice(s.profileCreateNotice) }
-            )
-            ToolbarGhostIconButton(
-                icon = Icons.Default.ContentCopy,
-                tooltip = s.profileDuplicateTooltip,
-                enabled = false,
-                onClick = { onPlaceholderNotice(s.profileDuplicateNotice) }
-            )
-            ToolbarGhostIconButton(
-                icon = Icons.Default.DeleteOutline,
-                tooltip = s.profileDeleteTooltip,
-                enabled = false,
-                onClick = { onPlaceholderNotice(s.profileDeleteNotice) }
-            )
-
             Box(
                 modifier = Modifier
                     .padding(horizontal = 4.dp)

@@ -164,7 +164,11 @@ data class MouseUiDraftState(
     val rippleControl: Boolean = false,
     val clickDebounceMs: Int = 4,
     val sleepSeconds: Int = 300,
-    val receiverLedMode: Int = 0,
+    val ledMode: Int = 4,
+    val ledBrightness: Int = 1,
+    val ledSpeed: Int = 1,
+    val dpiLedBrightness: Int = 2,
+    val dpiLedSpeed: Int = 2,
     val rapidFireTimes: Int = 3,
     val rapidFireIntervalMs: Int = 20
 ) {

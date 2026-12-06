@@ -215,6 +215,7 @@ private fun AulaDeviceStudioAppShell(
     val strings = remember(appLanguage) { stringsForLanguage(appLanguage) }
 
     val connectionState by usbHostManager.connectionState.collectAsState()
+    val connectedSessions by usbHostManager.connectedSessions.collectAsState()
     val discoveredDevices by usbHostManager.discoveredDevices.collectAsState()
     val logs by usbHostManager.logs.collectAsState()
     val syncSnapshot by deviceStateSync.snapshot.collectAsState()
@@ -252,6 +253,28 @@ private fun AulaDeviceStudioAppShell(
     LaunchedEffect(syncSnapshot.deviceInfo) {
         syncSnapshot.deviceInfo?.let { info ->
             deviceInfoMap = deviceInfoMap + (info.modelId to info)
+        }
+    }
+
+    // Periodic battery & status refresh every 30s for all connected devices
+    LaunchedEffect(connectedSessions) {
+        if (connectedSessions.isEmpty()) return@LaunchedEffect
+        kotlinx.coroutines.delay(400L)
+        while (true) {
+            for ((drvId, conn) in connectedSessions) {
+                val drv = conn.device.matchedDriver ?: continue
+                val info = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        usbHostManager.withSession(drvId) {
+                            drv.readDeviceInfo(usbHostManager, conn.device.linkRole)
+                        }
+                    }.getOrNull()
+                }
+                if (info != null) {
+                    deviceInfoMap = deviceInfoMap + (drvId to info)
+                }
+            }
+            kotlinx.coroutines.delay(30_000L)
         }
     }
 
@@ -458,6 +481,7 @@ private fun AulaDeviceStudioAppShell(
                         selectedDriverId = selectedDriver.profile.id,
                         drivers = registeredDrivers,
                         connectionState = connectionState,
+                        connectedSessions = connectedSessions,
                         discoveredDevices = discoveredDevices,
                         deviceInfoMap = deviceInfoMap,
                         collapsed = sidebarCollapsed,
@@ -497,6 +521,7 @@ private fun AulaDeviceStudioAppShell(
                             AppDestination.HOME -> HomeScreen(
                                 drivers = registeredDrivers,
                                 connectionState = connectionState,
+                                connectedSessions = connectedSessions,
                                 discoveredDevices = discoveredDevices,
                                 deviceInfoMap = deviceInfoMap,
                                 activeProfileIndex = activeProfileIndex,
@@ -505,6 +530,9 @@ private fun AulaDeviceStudioAppShell(
                                 onConfigureDevice = { drv ->
                                     selectedDriver = drv
                                     destination = AppDestination.DEVICE
+                                    connectedSessions[drv.profile.id]?.device?.device?.let { dev ->
+                                        usbHostManager.connectToDevice(dev)
+                                    }
                                 },
                                 onRescanUsb = { usbHostManager.scanAndConnect(userInitiated = true) },
                                 onConnectSpecificUsb = { dev -> usbHostManager.connectToDevice(dev) },
