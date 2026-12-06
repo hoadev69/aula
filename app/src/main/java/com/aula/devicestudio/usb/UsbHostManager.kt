@@ -1,13 +1,11 @@
 package com.aula.devicestudio.usb
 
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
-import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
@@ -108,31 +106,15 @@ data class ConsoleLogEntry(
 )
 
 /**
- * Tầng giao tiếp phần cứng USB Host API (OTG) cho AulaDeviceStudio.
+ * Tầng giao tiếp phần cứng Root HIDRAW cho AulaDeviceStudio (không dùng Android USB Host để claim/mở thiết bị).
  *
- * Hỗ trợ:
- * - Quét tất cả thiết bị USB OTG đang cắm và khớp với [DeviceRegistry].
- * - Xin quyền `UsbManager.requestPermission` tương thích Android 12–14 (`FLAG_MUTABLE` + explicit package).
- * - Liệt kê toàn bộ `UsbInterface` & `UsbEndpoint` IN/OUT; ưu tiên claim interface theo rule của driver
- *   hoặc interface HID cấu hình, đồng thời cho phép người dùng chọn thủ công trên UI.
- * - Truyền/nhận dữ liệu qua `controlTransfer` (HID Feature Report 0x0300 / Output Report 0x0200)
- *   và `bulkTransfer` (Interrupt/Bulk OUT & IN).
+ * - `UsbManager.deviceList` chỉ dùng để liệt kê/khớp [DeviceRegistry] (không cần quyền USB, không claim interface).
+ * - Truyền/nhận dữ liệu qua `/dev/hidraw*` bằng daemon root ([RootHidService]); kernel HID driver vẫn được giữ
+ *   nên con trỏ chuột và bàn phím tiếp tục hoạt động.
  */
 class UsbHostManager(private val context: Context) {
 
     companion object {
-        private const val ACTION_USB_PERMISSION = "com.aula.devicestudio.USB_PERMISSION"
-
-        private const val HID_REQ_GET_REPORT = 0x01
-        private const val HID_REQ_SET_REPORT = 0x09
-        private const val HID_REPORT_TYPE_OUTPUT = 0x0200
-        private const val HID_REPORT_TYPE_FEATURE = 0x0300
-
-        private const val REQ_TYPE_CLASS_INTERFACE_OUT =
-            UsbConstants.USB_DIR_OUT or UsbConstants.USB_TYPE_CLASS or 0x01 // 0x21
-        private const val REQ_TYPE_CLASS_INTERFACE_IN =
-            UsbConstants.USB_DIR_IN or UsbConstants.USB_TYPE_CLASS or 0x01  // 0xA1
-
         private const val DEFAULT_TIMEOUT_MS = 1000
         private const val MAX_LOG_ENTRIES = 600
 
@@ -165,24 +147,13 @@ class UsbHostManager(private val context: Context) {
     private val transferLock = Any()
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
-    private var connection: UsbDeviceConnection? = null
     private var activeDevice: UsbDevice? = null
-    private var claimedInterface: UsbInterface? = null
-    private var outEndpoint: UsbEndpoint? = null
-    private var inEndpoint: UsbEndpoint? = null
-
-    // Secondary HID interface dedicated to bulk/interrupt screen transfers (separate from MI_00)
-    private var secondaryInterface: UsbInterface? = null
-    private var secondaryOutEndpoint: UsbEndpoint? = null
-    private var secondaryInEndpoint: UsbEndpoint? = null
     private var receiversRegistered = false
 
     // Root HIDRAW backend (preferred on rooted devices so kernel HID driver stays bound)
     private val rootHidService = RootHidService(context)
     private val rootScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var rootConnectJob: Job? = null
-    @Volatile
-    private var rootUnavailable: Boolean = false
     private var rootActiveDeviceId: String? = null
     private var rootSecondaryDeviceId: String? = null
     private var rootActiveInterfaceId: Int = -1
@@ -226,26 +197,6 @@ class UsbHostManager(private val context: Context) {
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             when (intent.action) {
-                ACTION_USB_PERMISSION -> {
-                    val device = IntentCompat.getParcelableExtra(
-                        intent,
-                        UsbManager.EXTRA_DEVICE,
-                        UsbDevice::class.java
-                    )
-                    val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-                    if (granted && device != null) {
-                        log(LogLevel.INFO, "Đã cấp quyền USB cho ${device.deviceName}")
-                        openAndClaimBestInterface(device)
-                    } else {
-                        log(LogLevel.WARN, "Người dùng từ chối quyền USB (${device?.deviceName ?: "unknown"})")
-                        device?.let { deniedDeviceIds.add(it.deviceId) }
-                        if (!restoreFallbackIfPresent()) {
-                            _connectionState.value = UsbConnectionState.Failed(
-                                device?.let { buildDeviceSummary(it) }, "USB permission denied"
-                            )
-                        }
-                    }
-                }
 
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
                     val device = IntentCompat.getParcelableExtra(
@@ -291,7 +242,6 @@ class UsbHostManager(private val context: Context) {
     fun registerReceivers() {
         if (receiversRegistered) return
         val filter = IntentFilter().apply {
-            addAction(ACTION_USB_PERMISSION)
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }
@@ -400,52 +350,28 @@ class UsbHostManager(private val context: Context) {
         val id = fallbackDeviceId ?: return false
         fallbackDeviceId = null
         val device = usbManager.deviceList.values.firstOrNull { it.deviceId == id } ?: return false
-        if (!usbManager.hasPermission(device)) return false
         log(LogLevel.INFO, "Khôi phục kết nối dự phòng: ${formatVidPid(device)}")
-        openAndClaimBestInterface(device)
+        connectViaRootHidraw(device)
         return true
     }
 
     fun connectToDevice(device: UsbDevice) {
-        deniedDeviceIds.remove(device.deviceId) // explicit user action may re-prompt
-        if (!rootUnavailable) {
-            connectViaRootHidraw(device)
-            return
-        }
-        connectViaUsbHost(device)
+        deniedDeviceIds.remove(device.deviceId)
+        connectViaRootHidraw(device)
     }
 
-    private fun connectViaUsbHost(device: UsbDevice) {
-        val summary = buildDeviceSummary(device)
-        if (!usbManager.hasPermission(device)) {
-            if ((_connectionState.value as? UsbConnectionState.AwaitingPermission)?.device?.device?.deviceId == device.deviceId) return
-            log(
-                LogLevel.INFO,
-                "Đang xin quyền USB Host cho ${summary.productName} (${summary.vidHex}:${summary.pidHex})..."
-            )
-            _connectionState.value = UsbConnectionState.AwaitingPermission(summary)
-            usbManager.requestPermission(device, createPermissionPendingIntent())
-            return
-        }
-        openAndClaimBestInterface(device)
-    }
 
     private fun connectViaRootHidraw(device: UsbDevice) {
         val summary = buildDeviceSummary(device)
         rootConnectJob?.cancel()
         rootConnectJob = rootScope.launch {
             val nodes = rootHidService.enumerateDevices().getOrElse { err ->
-                if (err is RootLaunchException &&
-                    (err.code == RootErrorCode.ROOT_BINARY_NOT_FOUND || err.code == RootErrorCode.ROOT_PERMISSION_DENIED)
-                ) {
-                    rootUnavailable = true
-                    log(LogLevel.WARN, "Root không khả dụng (${err.code}); chuyển sang USB Host.")
-                    connectViaUsbHost(device)
-                } else {
-                    log(LogLevel.ERROR, "Root HIDRAW lỗi: ${err.message}")
-                    if (!restoreFallbackIfPresent()) {
-                        _connectionState.value = UsbConnectionState.Failed(summary, "Root HIDRAW failed: ${err.message}")
-                    }
+                val hint = (err as? RootLaunchException)?.code?.takeIf {
+                    it == RootErrorCode.ROOT_BINARY_NOT_FOUND || it == RootErrorCode.ROOT_PERMISSION_DENIED
+                }?.let { " (cần cấp quyền Root: $it)" } ?: ""
+                log(LogLevel.ERROR, "Root HIDRAW lỗi$hint: ${err.message}")
+                if (!restoreFallbackIfPresent()) {
+                    _connectionState.value = UsbConnectionState.Failed(summary, "Root HIDRAW failed$hint: ${err.message}")
                 }
                 return@launch
             }
@@ -463,8 +389,10 @@ class UsbHostManager(private val context: Context) {
                 ?: matchingNodes.firstOrNull()
 
             if (targetNode == null) {
-                log(LogLevel.WARN, "Không tìm thấy /dev/hidraw* cho ${summary.vidHex}:${summary.pidHex}; chuyển sang USB Host.")
-                connectViaUsbHost(device)
+                log(LogLevel.ERROR, "Không tìm thấy /dev/hidraw* cho ${summary.vidHex}:${summary.pidHex}.")
+                if (!restoreFallbackIfPresent()) {
+                    _connectionState.value = UsbConnectionState.Failed(summary, "No hidraw node found")
+                }
                 return@launch
             }
 
@@ -517,40 +445,6 @@ class UsbHostManager(private val context: Context) {
         }
     }
 
-    private fun openAndClaimBestInterface(device: UsbDevice) {
-        val summary = buildDeviceSummary(device)
-        synchronized(transferLock) {
-            closeInternal()
-            val conn = usbManager.openDevice(device)
-            if (conn == null) {
-                log(LogLevel.ERROR, "Không thể mở UsbDeviceConnection cho ${summary.deviceName}")
-                if (!restoreFallbackIfPresent()) {
-                    _connectionState.value = UsbConnectionState.Failed(summary, "Could not open USB device")
-                }
-                return
-            }
-            connection = conn
-            activeDevice = device
-        }
-
-        if (summary.interfaces.isEmpty()) {
-            log(LogLevel.ERROR, "Thiết bị không có UsbInterface nào.")
-            disconnect()
-            return
-        }
-
-        val bestIdx = resolveBestInterfaceIndex(summary)
-
-        if (selectInterface(bestIdx)) {
-            fallbackDeviceId = null
-        } else {
-            synchronized(transferLock) { closeInternal() }
-            if (!restoreFallbackIfPresent()) {
-                _connectionState.value = UsbConnectionState.Failed(summary, "Could not claim USB interface")
-            }
-        }
-    }
-
     fun selectInterface(interfaceListIndex: Int): Boolean {
         synchronized(transferLock) {
             val device = activeDevice ?: run {
@@ -590,42 +484,8 @@ class UsbHostManager(private val context: Context) {
                 log(LogLevel.INFO, "Root HIDRAW: Chuyển sang ${nextNode.nodePath} (if$rootActiveInterfaceId)")
                 return true
             }
-            val conn = connection ?: run {
-                log(LogLevel.WARN, "UsbDeviceConnection chưa mở.")
-                return false
-            }
-
-            claimedInterface?.let { prev -> runCatching { conn.releaseInterface(prev) } }
-
-            val usbInterface = device.getInterface(interfaceListIndex)
-            val claimed = conn.claimInterface(usbInterface, true)
-            if (!claimed) {
-                log(LogLevel.ERROR, "claimInterface(idx=$interfaceListIndex, id=${usbInterface.id}, force=true) thất bại!")
-                return false
-            }
-
-            claimedInterface = usbInterface
-            outEndpoint = findEndpoint(usbInterface, UsbConstants.USB_DIR_OUT)
-            inEndpoint = findEndpoint(usbInterface, UsbConstants.USB_DIR_IN)
-
-            val summary = buildDeviceSummary(device)
-            val ifaceInfo = summary.interfaces[interfaceListIndex]
-            _connectionState.value = UsbConnectionState.Connected(
-                device = summary,
-                activeInterfaceIndex = interfaceListIndex,
-                activeInterface = ifaceInfo,
-                hasOutEndpoint = outEndpoint != null,
-                hasInEndpoint = inEndpoint != null
-            )
-
-            log(
-                LogLevel.INFO,
-                "Đã claim Interface #$interfaceListIndex (id=${ifaceInfo.id}, class=${ifaceInfo.classLabel}, " +
-                    "sub=${ifaceInfo.interfaceSubclass}, proto=${ifaceInfo.interfaceProtocol}, " +
-                    "OUT=${outEndpoint?.let { "0x%02X".format(it.address) } ?: "none"}, " +
-                    "IN=${inEndpoint?.let { "0x%02X".format(it.address) } ?: "none"})"
-            )
-            return true
+            log(LogLevel.WARN, "Chưa kết nối Root HIDRAW.")
+            return false
         }
     }
 
@@ -653,14 +513,6 @@ class UsbHostManager(private val context: Context) {
         if (prevRoot != null) {
             rootScope.launch { rootHidService.close(prevRoot) }
         }
-        val conn = connection
-        val iface = claimedInterface
-        if (conn != null && iface != null) runCatching { conn.releaseInterface(iface) }
-        if (conn != null) runCatching { conn.close() }
-        claimedInterface = null
-        outEndpoint = null
-        inEndpoint = null
-        connection = null
         activeDevice = null
     }
 
@@ -670,12 +522,6 @@ class UsbHostManager(private val context: Context) {
         if (prevSecRoot != null) {
             rootScope.launch { rootHidService.close(prevSecRoot) }
         }
-        val conn = connection
-        val sec = secondaryInterface
-        if (conn != null && sec != null) runCatching { conn.releaseInterface(sec) }
-        secondaryInterface = null
-        secondaryOutEndpoint = null
-        secondaryInEndpoint = null
     }
 
     /**
@@ -709,61 +555,14 @@ class UsbHostManager(private val context: Context) {
                 log(LogLevel.INFO, "Root screen interface acquired: ${secNode.nodePath} (if$ifNum)")
                 return SecondaryInterfaceHandle(ifNum, ifNum, 0, 0)
             }
-            val conn = connection ?: return null
-            val device = activeDevice ?: return null
-            val mainIface = claimedInterface ?: return null
-            releaseSecondaryInterfaceInternal()
-
-            val candidates = mutableListOf<Triple<Int, UsbInterface, Pair<UsbEndpoint, UsbEndpoint>>>()
-            for (idx in 0 until device.interfaceCount) {
-                val iface = device.getInterface(idx)
-                if (iface.id == mainIface.id) continue
-                val isBootHid = iface.interfaceClass == UsbConstants.USB_CLASS_HID &&
-                    iface.interfaceSubclass == 1 &&
-                    (iface.interfaceProtocol == 1 || iface.interfaceProtocol == 2)
-                if (isBootHid) continue
-
-                val epOut = findEndpoint(iface, UsbConstants.USB_DIR_OUT) ?: continue
-                val epIn = findEndpoint(iface, UsbConstants.USB_DIR_IN) ?: continue
-                candidates.add(Triple(idx, iface, epOut to epIn))
-            }
-
-            if (candidates.isEmpty()) {
-                log(LogLevel.ERROR, "Không tìm thấy interface phụ (OUT+IN) tách biệt khỏi main #${mainIface.id}.")
-                return null
-            }
-
-            // Prefer vendor-specific or higher OUT maxPacketSize / later HID collection
-            val sorted = candidates.sortedWith(
-                compareByDescending<Triple<Int, UsbInterface, Pair<UsbEndpoint, UsbEndpoint>>> {
-                    it.second.interfaceClass == UsbConstants.USB_CLASS_VENDOR_SPEC
-                }.thenByDescending { it.third.first.maxPacketSize }
-                    .thenByDescending { it.first }
-            )
-
-            for ((idx, iface, eps) in sorted) {
-                val (epOut, epIn) = eps
-                if (conn.claimInterface(iface, true)) {
-                    secondaryInterface = iface
-                    secondaryOutEndpoint = epOut
-                    secondaryInEndpoint = epIn
-                    log(
-                        LogLevel.INFO,
-                        "Screen interface acquired: #$idx (id=${iface.id}, OUT=0x%02X, IN=0x%02X, mainId=${mainIface.id})"
-                            .format(epOut.address, epIn.address)
-                    )
-                    return SecondaryInterfaceHandle(idx, iface.id, epOut.address, epIn.address)
-                }
-            }
-
-            log(LogLevel.ERROR, "claimInterface thất bại trên toàn bộ ${sorted.size} screen candidate.")
+            log(LogLevel.ERROR, "Root: Chưa kết nối thiết bị.")
             return null
         }
     }
 
     fun releaseSecondaryInterface() {
         synchronized(transferLock) {
-            val hadSec = secondaryInterface != null || rootSecondaryDeviceId != null
+            val hadSec = rootSecondaryDeviceId != null
             releaseSecondaryInterfaceInternal()
             if (hadSec) log(LogLevel.INFO, "Screen interface released.")
         }
@@ -804,35 +603,7 @@ class UsbHostManager(private val context: Context) {
                     }
                 }
             }
-            val conn = connection ?: return SecondaryTransferResult.Failure("USB disconnected", disconnected = true)
-            if (secondaryInterface == null) {
-                return SecondaryTransferResult.Failure("Screen interface not claimed")
-            }
-            val epOut = secondaryOutEndpoint
-                ?: return SecondaryTransferResult.Failure("Screen OUT endpoint missing")
-            val epIn = secondaryInEndpoint
-                ?: return SecondaryTransferResult.Failure("Screen IN endpoint missing")
-
-            val sent = conn.bulkTransfer(epOut, outData, outData.size, writeTimeoutMs)
-            if (sent < 0) {
-                return SecondaryTransferResult.Failure("Screen OUT write failed (ret=$sent)")
-            }
-
-            val rxBuf = ByteArray(epIn.maxPacketSize.coerceAtLeast(64))
-            val t0 = System.nanoTime()
-            val rxLen = conn.bulkTransfer(epIn, rxBuf, rxBuf.size, ackTimeoutMs)
-            val latencyMs = (System.nanoTime() - t0) / 1_000_000L
-            if (rxLen < 0) {
-                return SecondaryTransferResult.Failure(
-                    reason = "Screen chunk ACK timeout (${ackTimeoutMs}ms)",
-                    timedOut = true
-                )
-            }
-            return SecondaryTransferResult.Success(
-                txBytes = sent,
-                rxBytes = rxBuf.copyOf(rxLen),
-                ackLatencyMs = latencyMs
-            )
+            return SecondaryTransferResult.Failure("Root screen interface chưa được mở", disconnected = true)
         }
     }
 
@@ -856,47 +627,8 @@ class UsbHostManager(private val context: Context) {
                 }
                 return ret
             }
-            val conn = connection ?: run {
-                if (!quiet) log(LogLevel.ERROR, "sendFeatureReport: Chưa kết nối USB.")
-                return -1
-            }
-            val iface = claimedInterface ?: run {
-                if (!quiet) log(LogLevel.ERROR, "sendFeatureReport: Chưa claim interface.")
-                return -1
-            }
-
-            val buffer = if (prependReportIdWhenNonZero && (reportId and 0xFF) != 0) {
-                ByteArray(payload.size + 1).apply {
-                    this[0] = (reportId and 0xFF).toByte()
-                    System.arraycopy(payload, 0, this, 1, payload.size)
-                }
-            } else {
-                payload
-            }
-
-            val wValue = HID_REPORT_TYPE_FEATURE or (reportId and 0xFF)
-            val transferred = conn.controlTransfer(
-                REQ_TYPE_CLASS_INTERFACE_OUT,
-                HID_REQ_SET_REPORT,
-                wValue,
-                iface.id,
-                buffer,
-                buffer.size,
-                timeoutMs
-            )
-
-            if (!quiet) {
-                log(
-                    if (transferred >= 0) LogLevel.TX else LogLevel.ERROR,
-                    "[FEAT SET rId=0x%02X iface=%d ret=%d] %s".format(
-                        reportId and 0xFF,
-                        iface.id,
-                        transferred,
-                        toHexString(buffer)
-                    )
-                )
-            }
-            return transferred
+            if (!quiet) log(LogLevel.ERROR, "sendFeatureReport: Chưa kết nối Root HIDRAW.")
+            return -1
         }
     }
 
@@ -919,53 +651,8 @@ class UsbHostManager(private val context: Context) {
                 }
                 return bytes
             }
-            val conn = connection ?: run {
-                if (!quiet) log(LogLevel.ERROR, "receiveFeatureReport: Chưa kết nối USB.")
-                return null
-            }
-            val iface = claimedInterface ?: run {
-                if (!quiet) log(LogLevel.ERROR, "receiveFeatureReport: Chưa claim interface.")
-                return null
-            }
-
-            val buffer = ByteArray(size.coerceAtLeast(1))
-            val wValue = HID_REPORT_TYPE_FEATURE or (reportId and 0xFF)
-            val received = conn.controlTransfer(
-                REQ_TYPE_CLASS_INTERFACE_IN,
-                HID_REQ_GET_REPORT,
-                wValue,
-                iface.id,
-                buffer,
-                buffer.size,
-                timeoutMs
-            )
-
-            if (received < 0) {
-                if (!quiet) {
-                    log(
-                        LogLevel.ERROR,
-                        "[FEAT GET rId=0x%02X iface=%d] Lỗi (ret=%d)".format(
-                            reportId and 0xFF,
-                            iface.id,
-                            received
-                        )
-                    )
-                }
-                return null
-            }
-
-            val result = buffer.copyOf(received)
-            if (!quiet) {
-                log(
-                    LogLevel.RX,
-                    "[FEAT GET rId=0x%02X len=%d] %s".format(
-                        reportId and 0xFF,
-                        received,
-                        toHexString(result)
-                    )
-                )
-            }
-            return result
+            if (!quiet) log(LogLevel.ERROR, "receiveFeatureReport: Chưa kết nối Root HIDRAW.")
+            return null
         }
     }
 
@@ -994,30 +681,7 @@ class UsbHostManager(private val context: Context) {
                 }
                 return ret
             }
-            val conn = connection ?: return -1
-            val iface = claimedInterface ?: return -1
-            val wValue = HID_REPORT_TYPE_OUTPUT or (reportId and 0xFF)
-            val sent = conn.controlTransfer(
-                REQ_TYPE_CLASS_INTERFACE_OUT,
-                HID_REQ_SET_REPORT,
-                wValue,
-                iface.id,
-                payload,
-                payload.size,
-                timeoutMs
-            )
-            if (!quiet) {
-                log(
-                    if (sent >= 0) LogLevel.TX else LogLevel.ERROR,
-                    "[CTRL OUT rId=0x%02X iface=%d ret=%d] %s".format(
-                        reportId and 0xFF,
-                        iface.id,
-                        sent,
-                        toHexString(payload)
-                    )
-                )
-            }
-            return sent
+            return -1
         }
     }
 
@@ -1070,77 +734,8 @@ class UsbHostManager(private val context: Context) {
                     event.data
                 }
             }
-            val conn = connection ?: run {
-                if (!quiet) log(LogLevel.ERROR, "transferInterrupt: Chưa kết nối USB.")
-                return null
-            }
-            val iface = claimedInterface ?: run {
-                if (!quiet) log(LogLevel.ERROR, "transferInterrupt: Chưa claim interface.")
-                return null
-            }
-
-            val epOut = outEndpoint
-            val txSize = epOut?.maxPacketSize?.coerceAtLeast(outData.size) ?: outData.size
-            val txBuf = if (outData.size == txSize) outData else outData.copyOf(txSize)
-
-            val txBytes = if (epOut != null) {
-                val sent = conn.bulkTransfer(epOut, txBuf, txBuf.size, timeoutMs)
-                if (!quiet) {
-                    log(
-                        if (sent >= 0) LogLevel.TX else LogLevel.ERROR,
-                        "[INT OUT ep=0x%02X ret=%d] %s".format(
-                            epOut.address,
-                            sent,
-                            toHexString(txBuf)
-                        )
-                    )
-                }
-                sent
-            } else {
-                if (!quiet) {
-                    log(
-                        LogLevel.WARN,
-                        "Interface #${iface.id} không có OUT endpoint; dùng Control Output Report (0x0200)."
-                    )
-                }
-                sendOutputReportControl(reportIdFallback, txBuf, timeoutMs, quiet)
-            }
-
-            if (txBytes < 0 || !readResponse) return null
-
-            val epIn = inEndpoint ?: run {
-                if (!quiet) log(LogLevel.WARN, "Interface #${iface.id} không có IN endpoint để đọc phản hồi.")
-                return null
-            }
-
-            val rxSize = epIn.maxPacketSize.coerceAtLeast(outData.size)
-            val rxBuf = ByteArray(rxSize)
-            val received = conn.bulkTransfer(epIn, rxBuf, rxBuf.size, timeoutMs)
-            if (received < 0) {
-                if (!quiet) {
-                    log(
-                        LogLevel.WARN,
-                        "[INT IN ep=0x%02X] Timeout / không có phản hồi (ret=%d)".format(
-                            epIn.address,
-                            received
-                        )
-                    )
-                }
-                return null
-            }
-
-            val result = rxBuf.copyOf(received)
-            if (!quiet) {
-                log(
-                    LogLevel.RX,
-                    "[INT IN ep=0x%02X len=%d] %s".format(
-                        epIn.address,
-                        received,
-                        toHexString(result)
-                    )
-                )
-            }
-            return result
+            if (!quiet) log(LogLevel.ERROR, "transferInterrupt: Chưa kết nối Root HIDRAW.")
+            return null
         }
     }
 
@@ -1187,15 +782,6 @@ class UsbHostManager(private val context: Context) {
 
     fun formatLogsForClipboard(): String {
         return _logs.value.joinToString("\n") { "[${it.timestamp}] [${it.level.name}] ${it.message}" }
-    }
-
-    private fun createPermissionPendingIntent(): PendingIntent {
-        val intent = Intent(ACTION_USB_PERMISSION).apply {
-            setPackage(context.packageName)
-        }
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-        return PendingIntent.getBroadcast(context.applicationContext, 0, intent, flags)
     }
 
     private fun buildDeviceSummary(device: UsbDevice): UsbDeviceSummary {
