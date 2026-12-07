@@ -49,13 +49,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aula.devicestudio.protocol.DeviceDriver
-import com.aula.devicestudio.protocol.DeviceFeature
-import com.aula.devicestudio.protocol.FeatureSyncState
-import com.aula.devicestudio.protocol.KbKeymapConfig
 import com.aula.devicestudio.protocol.LinkRole
-import com.aula.devicestudio.protocol.LiveApplyEngine
-import com.aula.devicestudio.protocol.LiveApplyStatus
 import com.aula.devicestudio.protocol.TransferMode
+import com.aula.devicestudio.protocol.s75pro.S75ProDriver
 import com.aula.devicestudio.protocol.s75pro.S75ProProfile
 import com.aula.devicestudio.ui.i18n.AppStrings
 import com.aula.devicestudio.ui.i18n.I18n
@@ -84,7 +80,6 @@ fun KeyboardKeysSection(
     driver: DeviceDriver,
     scope: CoroutineScope,
     usbHostManager: UsbHostManager,
-    liveApplyEngine: LiveApplyEngine,
     isOnline: Boolean,
     linkRole: LinkRole,
     selectedKeycode: Int?,
@@ -199,15 +194,27 @@ fun KeyboardKeysSection(
                         icon = Icons.Default.Save,
                         enabled = isOnline && !isBusy,
                         onClick = {
-                            liveApplyEngine.submit(
-                                driver = driver,
-                                feature = DeviceFeature.KB_KEYMAP,
-                                value = KbKeymapConfig(
-                                    isFnLayer = activeLayer == "Fn",
-                                    actions = keymapActions
-                                ),
-                                force = true
-                            )
+                            onSetBusy(true)
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        (driver as? S75ProDriver)?.applyKeymap(
+                                            transport = usbHostManager,
+                                            linkRole = linkRole,
+                                            isFnLayer = activeLayer == "Fn",
+                                            actions = keymapActions
+                                        )
+                                        usbHostManager.log(
+                                            LogLevel.INFO,
+                                            "Applied $activeLayer keymap (${remappedPreviewColors.size} custom keys)"
+                                        )
+                                    }
+                                } catch (e: Exception) {
+                                    usbHostManager.log(LogLevel.ERROR, "Apply keymap error: ${e.message}")
+                                } finally {
+                                    onSetBusy(false)
+                                }
+                            }
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -324,11 +331,7 @@ private fun describeS75Action(action: S75ProProfile.KeyAction, s: AppStrings): S
 fun MacrosWorkspacePanel(
     macros: List<UserMacro>,
     onUpdateMacros: (List<UserMacro>) -> Unit,
-    onPlaceholderNotice: (String) -> Unit,
-    macroSyncState: FeatureSyncState? = null,
-    isOnline: Boolean = false,
-    isBusy: Boolean = false,
-    onApplyMacros: (() -> Unit)? = null
+    onPlaceholderNotice: (String) -> Unit
 ) {
     val s = I18n.S
     var selectedMacroId by remember(macros.size) {
@@ -416,27 +419,13 @@ fun MacrosWorkspacePanel(
                         }
                     }
                 }
-                if (onApplyMacros != null) {
-                    HorizontalDivider(color = StudioColors.Border)
-                    PrimaryActionButton(
-                        text = s.profileApplyToDevice,
-                        icon = Icons.Default.Save,
-                        enabled = isOnline && !isBusy,
-                        onClick = onApplyMacros,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
             }
         },
         rightContent = {
             SettingsCard(
                 title = s.macrosEditorTitle,
                 headerRight = {
-                    if (onApplyMacros != null) {
-                        LiveApplyStatusBadge(macroSyncState?.status ?: LiveApplyStatus.SELECTED)
-                    } else {
-                        UnintegratedBadge(s.macrosUnintegratedBadge)
-                    }
+                    UnintegratedBadge(s.macrosUnintegratedBadge)
                 }
             ) {
                 if (selectedMacro == null) {

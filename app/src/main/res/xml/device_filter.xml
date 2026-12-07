@@ -1,12 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- S75 Pro: 0C45:800A wired, 0C45:FEFE and 05AC:024F 2.4G dongles. -->
+    <!-- Implemented drivers only (S75 Pro): 0C45:800A wired, 0C45:FEFE and 05AC:024F 2.4G dongles. -->
     <usb-device vendor-id="3141" product-id="32778" />
     <usb-device vendor-id="3141" product-id="65278" />
     <usb-device vendor-id="1452" product-id="591" />
-    <!-- V9 Pro Plus: 320F:22B7 & 320F:22BA wired/8K, 320F:22A0 & 320F:22B8 8K dongles. -->
-    <usb-device vendor-id="12815" product-id="8887" />
-    <usb-device vendor-id="12815" product-id="8890" />
-    <usb-device vendor-id="12815" product-id="8864" />
-    <usb-device vendor-id="12815" product-id="8888" />
 </resources>

@@ -1,13 +1,6 @@
 package com.aula.devicestudio.ui.components
 
 import android.graphics.BitmapFactory
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -77,11 +70,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -98,7 +89,6 @@ import com.aula.devicestudio.protocol.LinkRole
 import com.aula.devicestudio.protocol.LiveApplyStatus
 import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.theme.StudioColors
-import com.aula.devicestudio.ui.theme.StudioMotion
 
 /**
  * Desktop top AppHeader (44dp height, matching AULA Toolkit TitleBar).
@@ -131,11 +121,7 @@ fun AppHeader(
                     modifier = Modifier
                         .size(24.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(StudioColors.Primary, StudioColors.PrimaryLight)
-                            )
-                        ),
+                        .background(StudioColors.Primary),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -314,28 +300,11 @@ fun <T> TabNavigation(
                 val active = tab.id == selectedTab
                 val interaction = remember { MutableInteractionSource() }
                 val hovered by interaction.collectIsHoveredAsState()
-                val textColor by animateColorAsState(
-                    targetValue = when {
-                        active || hovered -> StudioColors.TextPrimary
-                        else -> StudioColors.TextSecondary
-                    },
-                    animationSpec = tween(StudioMotion.MicroMs),
-                    label = "tabTextColor"
-                )
-                val indicatorColor by animateColorAsState(
-                    targetValue = when {
-                        active -> StudioColors.Primary
-                        hovered -> StudioColors.BorderLight
-                        else -> Color.Transparent
-                    },
-                    animationSpec = tween(StudioMotion.StandardMs, easing = StudioMotion.EaseOutExpo),
-                    label = "tabIndicatorColor"
-                )
-                val indicatorScale by animateFloatAsState(
-                    targetValue = if (active || hovered) 1f else 0.25f,
-                    animationSpec = tween(StudioMotion.StandardMs, easing = StudioMotion.EaseOutExpo),
-                    label = "tabIndicatorScale"
-                )
+                val textColor = when {
+                    active -> StudioColors.TextPrimary
+                    hovered -> StudioColors.TextPrimary
+                    else -> StudioColors.TextSecondary
+                }
 
                 Column(
                     modifier = Modifier
@@ -366,8 +335,13 @@ fun <T> TabNavigation(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(2.dp)
-                            .graphicsLayer { scaleX = indicatorScale }
-                            .background(indicatorColor)
+                            .background(
+                                when {
+                                    active -> StudioColors.Primary
+                                    hovered -> StudioColors.BorderLight
+                                    else -> Color.Transparent
+                                }
+                            )
                     )
                 }
             }
@@ -432,13 +406,8 @@ fun SettingsCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = StudioColors.Panel,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(
-            1.dp,
-            Brush.verticalGradient(
-                listOf(StudioColors.BorderLight.copy(alpha = 0.72f), StudioColors.Border)
-            )
-        )
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, StudioColors.Border)
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),
@@ -811,36 +780,14 @@ fun ConnectionBadge(
 @Composable
 fun LiveApplyStatusBadge(status: LiveApplyStatus) {
     val s = I18n.S
-    val targetColor = when (status) {
+    val color = when (status) {
         LiveApplyStatus.APPLIED, LiveApplyStatus.READBACK -> StudioColors.AccentGreen
         LiveApplyStatus.PENDING, LiveApplyStatus.APPLYING, LiveApplyStatus.SENT_UNCONFIRMED -> StudioColors.PrimaryLight
         LiveApplyStatus.FAILED -> StudioColors.AccentRed
         LiveApplyStatus.UNSUPPORTED, LiveApplyStatus.UNKNOWN -> StudioColors.AccentAmber
         LiveApplyStatus.SELECTED -> StudioColors.TextSecondary
     }
-    val color by animateColorAsState(
-        targetValue = targetColor,
-        animationSpec = tween(StudioMotion.StandardMs, easing = StudioMotion.EaseOutExpo),
-        label = "liveBadgeColor"
-    )
-    val isInFlight = status == LiveApplyStatus.APPLYING || status == LiveApplyStatus.PENDING
-    val pulseAlpha = if (isInFlight) {
-        val infiniteTransition = rememberInfiniteTransition(label = "liveBadgePulse")
-        infiniteTransition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0.52f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(550),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "liveBadgeAlpha"
-        ).value
-    } else {
-        1f
-    }
-    Box(modifier = Modifier.graphicsLayer { alpha = pulseAlpha }) {
-        StatusBadge(text = s.liveStatusLabel(status), color = color)
-    }
+    StatusBadge(text = s.liveStatusLabel(status), color = color)
 }
 
 @Composable

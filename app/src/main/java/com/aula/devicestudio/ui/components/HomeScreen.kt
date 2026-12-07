@@ -39,7 +39,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -99,100 +98,81 @@ fun HomeScreen(
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
-        // 1. Welcome & Connected Summary Hero Banner
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = Color.Transparent,
-            border = BorderStroke(
-                1.dp,
-                Brush.horizontalGradient(
-                    listOf(StudioColors.Primary.copy(alpha = 0.55f), StudioColors.Border)
-                )
-            )
+        // 1. Welcome & Connected Summary Banner
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Row(
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(Color(0xFF1A1F2E), Color(0xFF121620))
-                        )
-                    )
-                    .padding(18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(StudioColors.PrimaryGlow),
+                contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(StudioColors.PrimaryGlow),
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(StudioColors.Primary),
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(StudioColors.Primary, StudioColors.PrimaryLight)
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("A", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
-                    }
-                }
-
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        text = s.homeSuiteSubtitle,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.1.sp,
-                        color = StudioColors.PrimaryLight
-                    )
-                    Text(
-                        text = greeting,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = StudioColors.TextPrimary
-                    )
-                    Text(
-                        text = if (connectedSummary != null && connectedSummary.matchedDriver != null) {
-                            val linkText = if (connectedSummary.linkRole == LinkRole.USB) s.statusUsbWired else s.statusWireless24G
-                            "${connectedSummary.matchedDriver.profile.name} · $linkText (${connectedSummary.vidHex}:${connectedSummary.pidHex})"
-                        } else if (supportedDiscovered.isNotEmpty()) {
-                            s.homeUsbDetectedHint(supportedDiscovered.size)
-                        } else {
-                            s.homeNoDeviceHint
-                        },
-                        fontSize = 13.sp,
-                        color = StudioColors.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = onlineCount.toString(),
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        color = if (onlineCount > 0) StudioColors.AccentGreen else StudioColors.TextMuted
-                    )
-                    Text(
-                        text = s.homeConnectedLabel,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.sp,
-                        color = StudioColors.TextMuted
-                    )
+                    Text("A", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Black)
                 }
             }
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = s.homeSuiteSubtitle,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.1.sp,
+                    color = StudioColors.PrimaryLight
+                )
+                Text(
+                    text = greeting,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = StudioColors.TextPrimary
+                )
+                Text(
+                    text = if (connectedSummary != null && connectedSummary.matchedDriver != null) {
+                        val linkText = if (connectedSummary.linkRole == LinkRole.USB) s.statusUsbWired else s.statusWireless24G
+                        "${connectedSummary.matchedDriver.profile.name} · $linkText (${connectedSummary.vidHex}:${connectedSummary.pidHex})"
+                    } else if (supportedDiscovered.isNotEmpty()) {
+                        s.homeUsbDetectedHint(supportedDiscovered.size)
+                    } else {
+                        s.homeNoDeviceHint
+                    },
+                    fontSize = 13.sp,
+                    color = StudioColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = onlineCount.toString(),
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (onlineCount > 0) StudioColors.AccentGreen else StudioColors.TextMuted
+                )
+                Text(
+                    text = s.homeConnectedLabel,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.sp,
+                    color = StudioColors.TextMuted
+                )
+            }
         }
+
+        HorizontalDivider(color = StudioColors.Border, thickness = 1.dp)
 
         // 2. Supported Devices Grid Header + Rescan Action
         Row(
@@ -232,29 +212,12 @@ fun HomeScreen(
         if (connectedDrivers.isEmpty()) {
             SettingsCard(title = s.homeDevicesTitle) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Icon(Icons.Default.Usb, contentDescription = null, tint = StudioColors.TextMuted, modifier = Modifier.size(22.dp))
-                    Text(
-                        text = s.homeNoDeviceHint,
-                        fontSize = 12.sp,
-                        color = StudioColors.TextSecondary,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    drivers.forEach { drv ->
-                        SecondaryActionButton(
-                            text = "${drv.profile.brand} ${drv.profile.name}",
-                            icon = if (drv.profile.kind == DeviceKind.MOUSE) Icons.Default.Mouse else Icons.Default.Keyboard,
-                            onClick = { onConfigureDevice(drv) }
-                        )
-                    }
+                    Text(text = s.homeNoDeviceHint, fontSize = 12.sp, color = StudioColors.TextSecondary)
                 }
             }
         } else BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {

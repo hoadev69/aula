@@ -1,7 +1,7 @@
 package com.aula.devicestudio.protocol
 
 import com.aula.devicestudio.protocol.s75pro.S75ProDriver
-import com.aula.devicestudio.protocol.v9proplus.V9ProPlusDriver
+import com.aula.devicestudio.protocol.v9proplus.V9ProPlusStubDriver
 
 /**
  * Sổ đăng ký trung tâm cho tất cả thiết bị được AulaDeviceStudio hỗ trợ.
@@ -15,7 +15,7 @@ object DeviceRegistry {
     // Known drivers, including stubs that are not implemented yet (kept for future work).
     private val knownDrivers: List<DeviceDriver> = listOf(
         S75ProDriver(),
-        V9ProPlusDriver()
+        V9ProPlusStubDriver()
     )
 
     // Only drivers with an implemented protocol (profile.verified) are exposed to the UI and to USB matching.

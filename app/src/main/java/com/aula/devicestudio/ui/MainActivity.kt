@@ -12,12 +12,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -118,7 +112,6 @@ import com.aula.devicestudio.ui.model.MouseTab
 import com.aula.devicestudio.ui.model.PaintTool
 import com.aula.devicestudio.ui.theme.AulaStudioTheme
 import com.aula.devicestudio.ui.theme.StudioColors
-import com.aula.devicestudio.ui.theme.StudioMotion
 import com.aula.devicestudio.usb.ConsoleLogEntry
 import com.aula.devicestudio.usb.LogLevel
 import com.aula.devicestudio.usb.UsbConnectionState
@@ -500,17 +493,8 @@ private fun AulaDeviceStudioAppShell(
                             .fillMaxHeight()
                             .background(StudioColors.Background)
                     ) {
-                        AnimatedContent(
-                            targetState = destination,
-                            transitionSpec = {
-                                (fadeIn(tween(StudioMotion.StandardMs, easing = StudioMotion.EaseOutExpo)) +
-                                    slideInVertically(tween(StudioMotion.StandardMs, easing = StudioMotion.EaseOutExpo)) { it / 48 })
-                                    .togetherWith(fadeOut(tween(StudioMotion.MicroMs)))
-                            },
-                            label = "appDestinationContent"
-                        ) { dest ->
-                            when (dest) {
-                                AppDestination.HOME -> HomeScreen(
+                        when (destination) {
+                            AppDestination.HOME -> HomeScreen(
                                 drivers = registeredDrivers,
                                 connectionState = connectionState,
                                 discoveredDevices = discoveredDevices,
@@ -701,7 +685,6 @@ private fun AulaDeviceStudioAppShell(
                                 onOpenHexConsole = { showHexConsoleDialog = true },
                                 onClearLogs = { usbHostManager.clearLogs() }
                             )
-                            }
                         }
                     }
                 }

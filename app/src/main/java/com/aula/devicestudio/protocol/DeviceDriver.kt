@@ -148,14 +148,10 @@ enum class DeviceFeature(val key: String, val kind: DeviceKind) {
     MOUSE_DPI_STAGES("dpi_stages", DeviceKind.MOUSE),
     MOUSE_POLLING_RATE("polling", DeviceKind.MOUSE),
     MOUSE_BUTTONS("buttons", DeviceKind.MOUSE),
-    MOUSE_PERFORMANCE("mouse_performance", DeviceKind.MOUSE),
-    MOUSE_BATTERY("mouse_battery", DeviceKind.MOUSE),
     KB_LIGHTING("lighting", DeviceKind.KEYBOARD),
     KB_SIDE_BAR("bar_light", DeviceKind.KEYBOARD),
     KB_PER_KEY_RGB("per_key_rgb", DeviceKind.KEYBOARD),
-    KB_LIVE_LIGHT("live_light", DeviceKind.KEYBOARD),
     KB_KEYMAP("keymap", DeviceKind.KEYBOARD),
-    KB_MACROS("macros", DeviceKind.KEYBOARD),
     KB_SETTINGS("kb_settings", DeviceKind.KEYBOARD),
     KB_SCREEN("screen", DeviceKind.KEYBOARD),
     KB_CLOCK_SYNC("clock_sync", DeviceKind.KEYBOARD)
@@ -195,29 +191,4 @@ data class KbLightingConfig(
 data class KbPerKeyConfig(
     val colors: Map<Int, Triple<Int, Int, Int>>,
     val brightness: Int
-)
-
-data class KbKeymapConfig(
-    val isFnLayer: Boolean,
-    val actions: Map<Int, Any>
-)
-
-data class MouseDpiStagesConfig(
-    val dpiStages: List<Int>,
-    val dpiColors: List<Triple<Int, Int, Int>>,
-    val activeStage: Int,
-    val stageCount: Int
-)
-
-data class MousePerformanceConfig(
-    val liftOffMm: Int,
-    val motionSync: Boolean,
-    val angleSnapping: Boolean,
-    val rippleControl: Boolean,
-    val clickDebounceMs: Int,
-    val sleepSeconds: Int
-)
-
-data class MouseButtonsConfig(
-    val assignments: Map<Int, String>
 )

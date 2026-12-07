@@ -1,12 +1,5 @@
 package com.aula.devicestudio.ui.components
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,7 +35,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -67,16 +58,12 @@ import com.aula.devicestudio.protocol.FeatureSyncState
 import com.aula.devicestudio.protocol.LinkRole
 import com.aula.devicestudio.protocol.LiveApplyEngine
 import com.aula.devicestudio.protocol.LiveApplyStatus
-import com.aula.devicestudio.protocol.MouseButtonsConfig
-import com.aula.devicestudio.protocol.MouseDpiStagesConfig
-import com.aula.devicestudio.protocol.MousePerformanceConfig
 import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.model.MouseButtonSlot
 import com.aula.devicestudio.ui.model.MouseTab
 import com.aula.devicestudio.ui.model.MouseUiDraftState
 import com.aula.devicestudio.ui.model.UserMacro
 import com.aula.devicestudio.ui.theme.StudioColors
-import com.aula.devicestudio.ui.theme.StudioMotion
 import com.aula.devicestudio.usb.UsbConnectionState
 import kotlin.math.roundToInt
 
@@ -110,56 +97,11 @@ fun MouseShell(
     val s = I18n.S
     var draft by remember(driver.profile.id) { mutableStateOf(MouseUiDraftState()) }
     val featureStates by liveApplyEngine.featureStates.collectAsState()
-    val dpiSyncState = featureStates[driver.profile.id to DeviceFeature.MOUSE_DPI_STAGES]
-        ?: featureStates[driver.profile.id to DeviceFeature.MOUSE_DPI]
+    val dpiSyncState = featureStates[driver.profile.id to DeviceFeature.MOUSE_DPI]
         ?: liveApplyEngine.stateFor(driver, DeviceFeature.MOUSE_DPI)
-    val buttonsSyncState = featureStates[driver.profile.id to DeviceFeature.MOUSE_BUTTONS]
-        ?: liveApplyEngine.stateFor(driver, DeviceFeature.MOUSE_BUTTONS)
-    val pollingSyncState = featureStates[driver.profile.id to DeviceFeature.MOUSE_POLLING_RATE]
-        ?: liveApplyEngine.stateFor(driver, DeviceFeature.MOUSE_POLLING_RATE)
-    val perfSyncState = featureStates[driver.profile.id to DeviceFeature.MOUSE_PERFORMANCE]
-        ?: liveApplyEngine.stateFor(driver, DeviceFeature.MOUSE_PERFORMANCE)
-
     val connected = connectionState as? UsbConnectionState.Connected
     val isOnline = connected?.device?.matchedDriver?.profile?.id == driver.profile.id
     val linkRole = connected?.device?.linkRole
-
-    val dpiReadback = featureStates[driver.profile.id to DeviceFeature.MOUSE_DPI_STAGES]?.readbackValue as? MouseDpiStagesConfig
-    LaunchedEffect(dpiReadback) {
-        if (dpiReadback != null) {
-            draft = draft.copy(
-                dpiStages = dpiReadback.dpiStages,
-                dpiColors = dpiReadback.dpiColors,
-                activeDpiStage = dpiReadback.activeStage,
-                dpiStageCount = dpiReadback.stageCount
-            )
-        }
-    }
-    val pollingReadback = featureStates[driver.profile.id to DeviceFeature.MOUSE_POLLING_RATE]?.readbackValue as? Int
-    LaunchedEffect(pollingReadback) {
-        if (pollingReadback != null) {
-            draft = draft.copy(pollingRateHz = pollingReadback)
-        }
-    }
-    val perfReadback = featureStates[driver.profile.id to DeviceFeature.MOUSE_PERFORMANCE]?.readbackValue as? MousePerformanceConfig
-    LaunchedEffect(perfReadback) {
-        if (perfReadback != null) {
-            draft = draft.copy(
-                liftOffMm = perfReadback.liftOffMm,
-                motionSync = perfReadback.motionSync,
-                angleSnapping = perfReadback.angleSnapping,
-                rippleControl = perfReadback.rippleControl,
-                clickDebounceMs = perfReadback.clickDebounceMs,
-                sleepSeconds = perfReadback.sleepSeconds
-            )
-        }
-    }
-    val buttonsReadback = featureStates[driver.profile.id to DeviceFeature.MOUSE_BUTTONS]?.readbackValue as? MouseButtonsConfig
-    LaunchedEffect(buttonsReadback) {
-        if (buttonsReadback != null) {
-            draft = draft.copy(buttonAssignments = buttonsReadback.assignments)
-        }
-    }
 
     val navTabs = remember(s) {
         MouseTab.entries.map { NavTabItem(id = it, title = it.localizedTitle(s), icon = it.icon) }
@@ -192,130 +134,66 @@ fun MouseShell(
             onSelectTab = onSelectTab
         )
 
-        AnimatedContent(
-            targetState = selectedTab,
-            transitionSpec = {
-                (fadeIn(tween(StudioMotion.StandardMs, easing = StudioMotion.EaseOutExpo)) +
-                    slideInVertically(tween(StudioMotion.StandardMs, easing = StudioMotion.EaseOutExpo)) { it / 40 })
-                    .togetherWith(fadeOut(tween(StudioMotion.MicroMs)))
-            },
-            label = "mouseTabContent"
-        ) { tab ->
-            when (tab) {
-                MouseTab.OVERVIEW -> MouseOverviewSection(
-                    driver = driver,
-                    isOnline = isOnline,
-                    linkRole = linkRole,
-                    deviceInfo = deviceInfo,
-                    draft = draft,
-                    isBusy = isBusy,
-                    onReadDeviceInfo = onReadDeviceInfo
-                )
-                MouseTab.DPI -> MouseDpiSection(
-                    driver = driver,
-                    draft = draft,
-                    dpiSyncState = dpiSyncState,
-                    onUpdateDraft = { next, feature, _, debounceMs ->
-                        draft = next
-                        val submitFeature = if (feature == DeviceFeature.MOUSE_DPI || feature == DeviceFeature.MOUSE_DPI_STAGES) {
-                            DeviceFeature.MOUSE_DPI_STAGES
-                        } else {
-                            feature
+        when (selectedTab) {
+            MouseTab.OVERVIEW -> MouseOverviewSection(
+                driver = driver,
+                isOnline = isOnline,
+                linkRole = linkRole,
+                deviceInfo = deviceInfo,
+                draft = draft,
+                isBusy = isBusy,
+                onReadDeviceInfo = onReadDeviceInfo
+            )
+            MouseTab.DPI -> MouseDpiSection(
+                driver = driver,
+                draft = draft,
+                dpiSyncState = dpiSyncState,
+                onUpdateDraft = { next, feature, value, debounceMs ->
+                    draft = next
+                    liveApplyEngine.submit(
+                        driver = driver,
+                        feature = feature,
+                        value = value,
+                        debounceMs = debounceMs,
+                        validator = { v ->
+                            if (feature == DeviceFeature.MOUSE_DPI) {
+                                val dpi = v as? Int ?: return@submit "Invalid DPI"
+                                if (dpi !in 50..26000) "DPI out of range (50..26000)" else null
+                            } else {
+                                null
+                            }
                         }
-                        val submitValue = MouseDpiStagesConfig(
-                            dpiStages = next.dpiStages,
-                            dpiColors = next.dpiColors,
-                            activeStage = next.activeDpiStage,
-                            stageCount = next.dpiStageCount
-                        )
-                        liveApplyEngine.submit(
-                            driver = driver,
-                            feature = submitFeature,
-                            value = submitValue,
-                            debounceMs = debounceMs
-                        )
-                    }
-                )
-                MouseTab.BUTTONS -> MouseButtonsSection(
-                    driver = driver,
-                    draft = draft,
-                    buttonsSyncState = buttonsSyncState,
-                    macros = macros,
-                    onUpdateDraft = { next ->
-                        val buttonsChanged = next.buttonAssignments != draft.buttonAssignments
-                        draft = next
-                        if (buttonsChanged) {
-                            liveApplyEngine.submit(
-                                driver = driver,
-                                feature = DeviceFeature.MOUSE_BUTTONS,
-                                value = MouseButtonsConfig(next.buttonAssignments)
-                            )
-                        }
-                    }
-                )
-                MouseTab.PERFORMANCE -> MousePerformanceSection(
-                    driver = driver,
-                    draft = draft,
-                    pollingSyncState = pollingSyncState,
-                    perfSyncState = perfSyncState,
-                    isWired = linkRole == LinkRole.USB,
-                    onUpdateDraft = { next ->
-                        val pollingChanged = next.pollingRateHz != draft.pollingRateHz
-                        val perfChanged = next.liftOffMm != draft.liftOffMm ||
-                            next.motionSync != draft.motionSync ||
-                            next.angleSnapping != draft.angleSnapping ||
-                            next.rippleControl != draft.rippleControl ||
-                            next.clickDebounceMs != draft.clickDebounceMs ||
-                            next.sleepSeconds != draft.sleepSeconds
-                        val debounceOnlyChanged = next.clickDebounceMs != draft.clickDebounceMs &&
-                            next.liftOffMm == draft.liftOffMm &&
-                            next.motionSync == draft.motionSync &&
-                            next.angleSnapping == draft.angleSnapping &&
-                            next.rippleControl == draft.rippleControl &&
-                            next.sleepSeconds == draft.sleepSeconds
-                        draft = next
-                        if (pollingChanged) {
-                            liveApplyEngine.submit(
-                                driver = driver,
-                                feature = DeviceFeature.MOUSE_POLLING_RATE,
-                                value = next.pollingRateHz
-                            )
-                        }
-                        if (perfChanged) {
-                            liveApplyEngine.submit(
-                                driver = driver,
-                                feature = DeviceFeature.MOUSE_PERFORMANCE,
-                                value = MousePerformanceConfig(
-                                    liftOffMm = next.liftOffMm,
-                                    motionSync = next.motionSync,
-                                    angleSnapping = next.angleSnapping,
-                                    rippleControl = next.rippleControl,
-                                    clickDebounceMs = next.clickDebounceMs,
-                                    sleepSeconds = next.sleepSeconds
-                                ),
-                                debounceMs = if (debounceOnlyChanged) 150L else 0L
-                            )
-                        }
-                    }
-                )
-                MouseTab.MACROS -> MacrosWorkspacePanel(
-                    macros = macros,
-                    onUpdateMacros = onUpdateMacros,
-                    onPlaceholderNotice = onPlaceholderNotice
-                )
-                MouseTab.DEVICE -> DeviceHardwareSection(
-                    driver = driver,
-                    connectionState = connectionState,
-                    deviceInfo = deviceInfo,
-                    isOnline = isOnline,
-                    isBusy = isBusy,
-                    onReadDeviceInfo = onReadDeviceInfo,
-                    onDumpSnapshot = onDumpSnapshot,
-                    onRestoreDefaults = null,
-                    onSelectUsbInterface = onSelectUsbInterface,
-                    onOpenHexConsole = onOpenHexConsole
-                )
-            }
+                    )
+                }
+            )
+            MouseTab.BUTTONS -> MouseButtonsSection(
+                driver = driver,
+                draft = draft,
+                macros = macros,
+                onUpdateDraft = { draft = it }
+            )
+            MouseTab.PERFORMANCE -> MousePerformanceSection(
+                draft = draft,
+                isWired = linkRole == LinkRole.USB,
+                onUpdateDraft = { draft = it }
+            )
+            MouseTab.MACROS -> MacrosWorkspacePanel(
+                macros = macros,
+                onUpdateMacros = onUpdateMacros,
+                onPlaceholderNotice = onPlaceholderNotice
+            )
+            MouseTab.DEVICE -> DeviceHardwareSection(
+                driver = driver,
+                connectionState = connectionState,
+                deviceInfo = deviceInfo,
+                isOnline = isOnline,
+                isBusy = isBusy,
+                onReadDeviceInfo = onReadDeviceInfo,
+                onDumpSnapshot = onDumpSnapshot,
+                onRestoreDefaults = null,
+                onSelectUsbInterface = onSelectUsbInterface,
+                onOpenHexConsole = onOpenHexConsole
+            )
         }
     }
 }
@@ -668,7 +546,6 @@ private fun MouseDpiSection(
 private fun MouseButtonsSection(
     driver: DeviceDriver,
     draft: MouseUiDraftState,
-    buttonsSyncState: FeatureSyncState,
     macros: List<UserMacro>,
     onUpdateDraft: (MouseUiDraftState) -> Unit
 ) {
@@ -700,11 +577,7 @@ private fun MouseButtonsSection(
                 title = s.btnLayoutTitle,
                 subtitle = s.btnLayoutSubtitle,
                 headerRight = {
-                    if (driver.profile.verified) {
-                        LiveApplyStatusBadge(buttonsSyncState.status)
-                    } else {
-                        UnintegratedBadge(s.commonUiShellShort)
-                    }
+                    UnintegratedBadge(s.commonUiShellShort)
                     SecondaryActionButton(
                         text = s.btnResetDefaults,
                         icon = Icons.Default.Restore,
@@ -723,26 +596,6 @@ private fun MouseButtonsSection(
                 ) {
                     val wPx = constraints.maxWidth
                     val hPx = constraints.maxHeight
-                    val activeRgb = draft.dpiColors.getOrElse(draft.activeDpiStage) { Triple(255, 90, 31) }
-                    val dpiLedColor by animateColorAsState(
-                        targetValue = Color(
-                            activeRgb.first.coerceIn(0, 255),
-                            activeRgb.second.coerceIn(0, 255),
-                            activeRgb.third.coerceIn(0, 255)
-                        ),
-                        animationSpec = tween(StudioMotion.StandardMs, easing = StudioMotion.EaseOutExpo),
-                        label = "mouseDpiLedColor"
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .size(220.dp)
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(dpiLedColor.copy(alpha = 0.22f), Color.Transparent)
-                                )
-                            )
-                    )
 
                     DeviceAssetImage(
                         modelId = driver.profile.id,
@@ -751,31 +604,6 @@ private fun MouseButtonsSection(
                             .size(270.dp)
                             .alpha(0.92f)
                     )
-
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(10.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(StudioColors.PanelVariant.copy(alpha = 0.9f))
-                            .border(1.dp, StudioColors.Border, RoundedCornerShape(999.dp))
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(dpiLedColor)
-                        )
-                        Text(
-                            text = "${draft.dpiStages.getOrElse(draft.activeDpiStage) { 800 }} DPI · ${draft.pollingRateHz} Hz",
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = StudioColors.TextPrimary
-                        )
-                    }
 
                     slots.forEach { slot ->
                         val active = slot.slot == draft.selectedButtonSlot
@@ -894,10 +722,7 @@ private fun MouseButtonsSection(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MousePerformanceSection(
-    driver: DeviceDriver,
     draft: MouseUiDraftState,
-    pollingSyncState: FeatureSyncState,
-    perfSyncState: FeatureSyncState,
     isWired: Boolean,
     onUpdateDraft: (MouseUiDraftState) -> Unit
 ) {
@@ -910,13 +735,7 @@ private fun MousePerformanceSection(
         leftContent = {
             SettingsCard(
                 title = s.perfPollingCardTitle,
-                headerRight = {
-                    if (driver.profile.verified) {
-                        LiveApplyStatusBadge(pollingSyncState.status)
-                    } else {
-                        UnintegratedBadge(s.commonUiShellShort)
-                    }
-                }
+                headerRight = { UnintegratedBadge(s.commonUiShellShort) }
             ) {
                 Text(text = s.perfReportRateLabel, fontSize = 12.sp, color = StudioColors.TextSecondary)
                 FlowRow(
@@ -966,13 +785,7 @@ private fun MousePerformanceSection(
 
             SettingsCard(
                 title = s.perfDebouncePowerTitle,
-                headerRight = {
-                    if (driver.profile.verified) {
-                        LiveApplyStatusBadge(perfSyncState.status)
-                    } else {
-                        UnintegratedBadge(s.commonUiShellShort)
-                    }
-                }
+                headerRight = { UnintegratedBadge(s.commonUiShellShort) }
             ) {
                 StudioSlider(
                     label = s.perfClickDebounceLabel,
@@ -1011,13 +824,7 @@ private fun MousePerformanceSection(
         rightContent = {
             SettingsCard(
                 title = s.perfCalibrationTitle,
-                headerRight = {
-                    if (driver.profile.verified) {
-                        LiveApplyStatusBadge(perfSyncState.status)
-                    } else {
-                        UnintegratedBadge(s.commonUiShellShort)
-                    }
-                }
+                headerRight = { UnintegratedBadge(s.commonUiShellShort) }
             ) {
                 SettingRow(label = s.perfLodLabel, description = s.perfLodDesc) {
                     SegmentedControl(

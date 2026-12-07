@@ -39,9 +39,7 @@ class S75ProDriver : DeviceDriver {
         DeviceFeature.KB_LIGHTING to FeatureCapability(DeviceFeature.KB_LIGHTING, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
         DeviceFeature.KB_SIDE_BAR to FeatureCapability(DeviceFeature.KB_SIDE_BAR, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
         DeviceFeature.KB_PER_KEY_RGB to FeatureCapability(DeviceFeature.KB_PER_KEY_RGB, FeatureSupport.READ_WRITE_SUPPORTED, verified = true, confirmsWrite = false),
-        DeviceFeature.KB_LIVE_LIGHT to FeatureCapability(DeviceFeature.KB_LIVE_LIGHT, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
         DeviceFeature.KB_KEYMAP to FeatureCapability(DeviceFeature.KB_KEYMAP, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
-        DeviceFeature.KB_MACROS to FeatureCapability(DeviceFeature.KB_MACROS, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
         DeviceFeature.KB_SETTINGS to FeatureCapability(DeviceFeature.KB_SETTINGS, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
         DeviceFeature.KB_SCREEN to FeatureCapability(DeviceFeature.KB_SCREEN, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false),
         DeviceFeature.KB_CLOCK_SYNC to FeatureCapability(DeviceFeature.KB_CLOCK_SYNC, FeatureSupport.WRITE_SUPPORTED, verified = true, confirmsWrite = false)
@@ -84,32 +82,6 @@ class S75ProDriver : DeviceDriver {
                     colors = cfg.colors,
                     brightness = cfg.brightness.coerceIn(0, 5)
                 )
-                FeatureApplyOutcome.SentUnconfirmed
-            }
-            DeviceFeature.KB_LIVE_LIGHT -> {
-                val colors = value as? Map<Int, Triple<Int, Int, Int>>
-                    ?: return FeatureApplyOutcome.Failed("Invalid live light color map")
-                applyLiveLight(transport, linkRole, colors)
-                FeatureApplyOutcome.SentUnconfirmed
-            }
-            DeviceFeature.KB_KEYMAP -> {
-                val (isFn, rawActions) = when (value) {
-                    is com.aula.devicestudio.protocol.KbKeymapConfig -> value.isFnLayer to value.actions
-                    is Pair<*, *> -> (value.first as? Boolean ?: false) to (value.second as? Map<*, *> ?: emptyMap<Int, Any>())
-                    else -> return FeatureApplyOutcome.Failed("Invalid keymap config")
-                }
-                val typed = rawActions.entries.mapNotNull { (k, v) ->
-                    val code = k as? Int ?: return@mapNotNull null
-                    val action = v as? S75ProProfile.KeyAction ?: return@mapNotNull null
-                    code to action
-                }.toMap()
-                applyKeymap(transport, linkRole, isFnLayer = isFn, actions = typed)
-                FeatureApplyOutcome.SentUnconfirmed
-            }
-            DeviceFeature.KB_MACROS -> {
-                val macros = value as? List<S75ProProfile.MacroDef>
-                    ?: return FeatureApplyOutcome.Failed("Invalid macro list")
-                applyMacros(transport, linkRole, macros)
                 FeatureApplyOutcome.SentUnconfirmed
             }
             DeviceFeature.KB_SETTINGS -> {
@@ -167,7 +139,7 @@ class S75ProDriver : DeviceDriver {
     override fun readDeviceInfo(transport: UsbHostManager, linkRole: LinkRole): DeviceInfoResult {
         if (linkRole == LinkRole.DONGLE) {
             val req = S75ProProfile.dongleFrame(S75ProProfile.DongleCmd.BATTERY, 0x01, 0)
-            val rx = transport.transferInterrupt(req, timeoutMs = 600, readResponse = true, purgeBeforeWrite = true)
+            val rx = transport.transferInterrupt(req, timeoutMs = 600, readResponse = true)
             val pct = if (rx != null && rx.size >= 4 && (rx[0].toInt() and 0xFF) == S75ProProfile.DongleCmd.BATTERY) {
                 (rx[3].toInt() and 0xFF).takeIf { it > 0 }?.coerceAtMost(100)
             } else {
@@ -602,42 +574,11 @@ class S75ProDriver : DeviceDriver {
         usbCmd(transport, S75ProProfile.Op.APPLY)
     }
 
-    private fun usbFeatureFast(transport: UsbHostManager, bytes: ByteArray, readback: Boolean): ByteArray? {
-        Thread.sleep(5)
-        transport.sendFeatureReport(0, bytes, quiet = true)
-        if (!readback) return null
-        Thread.sleep(5)
-        var res = transport.receiveFeatureReport(0, S75ProProfile.USB_PACKET_SIZE, quiet = true)
-        if (res != null && res.size >= 4 && res[1] == bytes[1] && (res[3].toInt() and 0xFF) == 0xFF) {
-            Thread.sleep(5)
-            transport.sendFeatureReport(0, bytes, quiet = true)
-            Thread.sleep(5)
-            res = transport.receiveFeatureReport(0, S75ProProfile.USB_PACKET_SIZE, quiet = true)
-        }
-        return res
-    }
-
     private fun sendDongleMany(transport: UsbHostManager, frames: List<ByteArray>) {
         frames.forEach { frame ->
-            transport.transferInterrupt(frame, timeoutMs = 400, readResponse = true, purgeBeforeWrite = true)
+            transport.transferInterrupt(frame, timeoutMs = 400, readResponse = true)
             Thread.sleep(2)
         }
-    }
-
-    fun pingDongle(transport: UsbHostManager): Boolean {
-        val ping = S75ProProfile.dongleFrame(S75ProProfile.DongleCmd.PING, 0, 0)
-        val rx = transport.transferInterrupt(ping, timeoutMs = 200, readResponse = true, purgeBeforeWrite = true)
-        return rx != null && rx.size >= 3 && (rx[0].toInt() and 0xFF) == S75ProProfile.DongleCmd.PING
-    }
-
-    private fun dongleBegin(transport: UsbHostManager) {
-        transport.transferInterrupt(
-            S75ProProfile.dongleFrame(S75ProProfile.DongleCmd.BEGIN, 0, 0),
-            timeoutMs = 200,
-            readResponse = true,
-            purgeBeforeWrite = true
-        )
-        Thread.sleep(50)
     }
 
     fun applyLighting(
@@ -694,59 +635,11 @@ class S75ProDriver : DeviceDriver {
         )
         val block = S75ProProfile.userLightBlock(colors)
         if (linkRole == LinkRole.DONGLE) {
-            dongleBegin(transport)
             sendDongleMany(transport, listOf(S75ProProfile.dongleShort(S75ProProfile.DongleCmd.LIGHT, header)))
             sendDongleMany(transport, S75ProProfile.dongleBlock(S75ProProfile.DongleCmd.USER_LIGHT, block))
         } else {
             usbWrite(transport, S75ProProfile.Op.LIGHT, header)
             usbBlock(transport, S75ProProfile.Op.USER_LIGHT, block)
-        }
-    }
-
-    fun applyLiveLight(
-        transport: UsbHostManager,
-        linkRole: LinkRole,
-        colors: Map<Int, Triple<Int, Int, Int>>
-    ) {
-        val block = S75ProProfile.liveLightBlock(colors)
-        if (linkRole == LinkRole.DONGLE) {
-            val slice = block.copyOfRange(0, 28)
-            transport.transferInterrupt(
-                S75ProProfile.dongleFrame(S75ProProfile.DongleCmd.LIVE_LIGHT, 0x1C, 0, slice),
-                timeoutMs = 150,
-                readResponse = false
-            )
-            return
-        }
-        val cmd = S75ProProfile.command(S75ProProfile.Op.LIVE_LIGHT, 0, S75ProProfile.LIVE_PACKETS)
-        usbFeatureFast(transport, cmd, readback = true)
-        val t0 = System.currentTimeMillis()
-        var offset = 0
-        while (offset < block.size && (System.currentTimeMillis() - t0) <= 100L) {
-            val end = (offset + S75ProProfile.USB_PACKET_SIZE).coerceAtMost(block.size)
-            val chunk = block.copyOfRange(offset, end)
-            transport.sendFeatureReport(0, chunk, quiet = true)
-            Thread.sleep(2)
-            offset = end
-        }
-        usbFeatureFast(transport, S75ProProfile.command(S75ProProfile.Op.END), readback = false)
-    }
-
-    fun applyMacros(
-        transport: UsbHostManager,
-        linkRole: LinkRole,
-        macros: List<S75ProProfile.MacroDef>
-    ) {
-        if (linkRole == LinkRole.DONGLE) {
-            sendDongleMany(transport, S75ProProfile.dongleMacroChunks(macros))
-        } else {
-            val (macroData, macroPackets) = S75ProProfile.macroBlock(macros)
-            usbCmd(transport, S75ProProfile.Op.MACRO_BEGIN)
-            usbCmd(transport, S75ProProfile.Op.MACRO, count = macroPackets)
-            Thread.sleep(30)
-            usbSendBlockChunks(transport, macroData)
-            Thread.sleep(30)
-            usbCmd(transport, S75ProProfile.Op.END)
         }
     }
 

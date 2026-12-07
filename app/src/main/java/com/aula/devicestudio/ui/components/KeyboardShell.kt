@@ -1,11 +1,5 @@
 package com.aula.devicestudio.ui.components
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -46,7 +40,6 @@ import com.aula.devicestudio.ui.model.LightingEffectDraft
 import com.aula.devicestudio.ui.model.PaintTool
 import com.aula.devicestudio.ui.model.UserMacro
 import com.aula.devicestudio.ui.theme.StudioColors
-import com.aula.devicestudio.ui.theme.StudioMotion
 import com.aula.devicestudio.usb.UsbConnectionState
 import com.aula.devicestudio.usb.UsbHostManager
 import kotlinx.coroutines.CoroutineScope
@@ -143,135 +136,103 @@ fun KeyboardShell(
             onSelectTab = onSelectTab
         )
 
-        AnimatedContent(
-            targetState = selectedTab,
-            transitionSpec = {
-                (fadeIn(tween(StudioMotion.StandardMs, easing = StudioMotion.EaseOutExpo)) +
-                    slideInVertically(tween(StudioMotion.StandardMs, easing = StudioMotion.EaseOutExpo)) { it / 40 })
-                    .togetherWith(fadeOut(tween(StudioMotion.MicroMs)))
-            },
-            label = "keyboardTabContent"
-        ) { tab ->
-            when (tab) {
-                KeyboardTab.OVERVIEW -> KeyboardOverviewSection(
-                    driver = driver,
-                    isOnline = isOnline,
-                    linkRole = if (isOnline) linkRole else null,
-                    deviceInfo = deviceInfo,
-                    perKeyColors = perKeyColors,
-                    selectedKeys = selectedKeys,
-                    onKeyClick = onKeyClick,
-                    onKeyRightClick = onKeyRightClick,
-                    keymapCount = keymapBase.size + keymapFn.size,
-                    isBusy = isBusy,
-                    onReadDeviceInfo = onReadDeviceInfo
-                )
-                KeyboardTab.LIGHTING -> LightingPanel(
-                    driver = driver,
-                    scope = scope,
-                    usbHostManager = usbHostManager,
-                    liveApplyEngine = liveApplyEngine,
-                    isOnline = isOnline,
-                    linkRole = linkRole,
-                    perKeyColors = perKeyColors,
-                    lightingDraft = lightingDraft,
-                    onUpdateLightingDraft = onUpdateLightingDraft,
-                    activeHardwareLightingMode = activeHardwareLightingMode,
-                    onUpdatePerKeyColors = onUpdatePerKeyColors,
-                    selectedKeys = selectedKeys,
-                    onSelectAllKeys = onSelectAllKeys,
-                    onKeyClick = onKeyClick,
-                    onKeyPaint = onKeyPaint,
-                    onKeyRightClick = onKeyRightClick,
-                    primaryColor = primaryColor,
-                    onSelectPrimaryColor = onSelectPrimaryColor,
-                    paintTool = paintTool,
-                    onSelectPaintTool = onSelectPaintTool,
-                    isBusy = isBusy,
-                    onSetBusy = onSetBusy
-                )
-                KeyboardTab.KEYS -> KeyboardKeysSection(
-                    driver = driver,
-                    scope = scope,
-                    usbHostManager = usbHostManager,
-                    liveApplyEngine = liveApplyEngine,
-                    isOnline = isOnline,
-                    linkRole = linkRole,
-                    selectedKeycode = selectedKeycode,
-                    selectedKeys = selectedKeys,
-                    onKeyClick = onKeyClick,
-                    activeLayer = activeLayer,
-                    onSelectLayer = onSelectLayer,
-                    keymapActions = if (activeLayer == "Fn") keymapFn else keymapBase,
-                    onAssignKeyAction = onAssignKeyAction,
-                    onResetLayerLocal = onResetCurrentLayer,
-                    macros = macros,
-                    isBusy = isBusy,
-                    onSetBusy = onSetBusy
-                )
-                KeyboardTab.MACROS -> {
-                    val macroSync = liveApplyEngine.stateFor(driver, com.aula.devicestudio.protocol.DeviceFeature.KB_MACROS)
-                    MacrosWorkspacePanel(
-                        macros = macros,
-                        onUpdateMacros = onUpdateMacros,
-                        onPlaceholderNotice = onPlaceholderNotice,
-                        macroSyncState = macroSync,
-                        isOnline = isOnline,
-                        isBusy = isBusy,
-                        onApplyMacros = {
-                            val defs = macros.map { m ->
-                                S75ProProfile.MacroDef(
-                                    steps = m.steps.map { st ->
-                                        S75ProProfile.MacroStep(kind = st.kind, code = st.code, ms = st.ms)
-                                    }
-                                )
-                            }
-                            liveApplyEngine.submit(
-                                driver = driver,
-                                feature = com.aula.devicestudio.protocol.DeviceFeature.KB_MACROS,
-                                value = defs,
-                                force = true
-                            )
-                        }
-                    )
-                }
-                KeyboardTab.SCREEN -> ScreenPanel(
-                    driver = driver,
-                    scope = scope,
-                    usbHostManager = usbHostManager,
-                    isOnline = isOnline,
-                    linkRole = linkRole,
-                    isBusy = isBusy,
-                    onSetBusy = onSetBusy,
-                    onPlaceholderNotice = onPlaceholderNotice
-                )
-                KeyboardTab.CONFIGURATION -> SettingsBackupPanel(
-                    backupManager = backupManager,
-                    usbHostManager = usbHostManager,
-                    liveApplyEngine = liveApplyEngine,
-                    scope = scope,
-                    activeDriver = driver,
-                    isOnline = isOnline,
-                    linkRole = linkRole,
-                    isBusy = isBusy,
-                    onSetBusy = onSetBusy,
-                    onOpenBackupFile = onImportJson,
-                    onExportBackupFile = onExportBackupFile,
-                    onRestoreDefaultsRequested = onRestoreDefaultsRequested
-                )
-                KeyboardTab.DEVICE -> DeviceHardwareSection(
-                    driver = driver,
-                    connectionState = connectionState,
-                    deviceInfo = deviceInfo,
-                    isOnline = isOnline,
-                    isBusy = isBusy,
-                    onReadDeviceInfo = onReadDeviceInfo,
-                    onDumpSnapshot = onQuickBackup,
-                    onRestoreDefaults = onRestoreDefaultsRequested,
-                    onSelectUsbInterface = onSelectUsbInterface,
-                    onOpenHexConsole = onOpenHexConsole
-                )
-            }
+        when (selectedTab) {
+            KeyboardTab.OVERVIEW -> KeyboardOverviewSection(
+                driver = driver,
+                isOnline = isOnline,
+                linkRole = if (isOnline) linkRole else null,
+                deviceInfo = deviceInfo,
+                perKeyColors = perKeyColors,
+                selectedKeys = selectedKeys,
+                onKeyClick = onKeyClick,
+                onKeyRightClick = onKeyRightClick,
+                keymapCount = keymapBase.size + keymapFn.size,
+                isBusy = isBusy,
+                onReadDeviceInfo = onReadDeviceInfo
+            )
+            KeyboardTab.LIGHTING -> LightingPanel(
+                driver = driver,
+                scope = scope,
+                usbHostManager = usbHostManager,
+                liveApplyEngine = liveApplyEngine,
+                isOnline = isOnline,
+                linkRole = linkRole,
+                perKeyColors = perKeyColors,
+                lightingDraft = lightingDraft,
+                onUpdateLightingDraft = onUpdateLightingDraft,
+                activeHardwareLightingMode = activeHardwareLightingMode,
+                onUpdatePerKeyColors = onUpdatePerKeyColors,
+                selectedKeys = selectedKeys,
+                onSelectAllKeys = onSelectAllKeys,
+                onKeyClick = onKeyClick,
+                onKeyPaint = onKeyPaint,
+                onKeyRightClick = onKeyRightClick,
+                primaryColor = primaryColor,
+                onSelectPrimaryColor = onSelectPrimaryColor,
+                paintTool = paintTool,
+                onSelectPaintTool = onSelectPaintTool,
+                isBusy = isBusy,
+                onSetBusy = onSetBusy
+            )
+            KeyboardTab.KEYS -> KeyboardKeysSection(
+                driver = driver,
+                scope = scope,
+                usbHostManager = usbHostManager,
+                isOnline = isOnline,
+                linkRole = linkRole,
+                selectedKeycode = selectedKeycode,
+                selectedKeys = selectedKeys,
+                onKeyClick = onKeyClick,
+                activeLayer = activeLayer,
+                onSelectLayer = onSelectLayer,
+                keymapActions = if (activeLayer == "Fn") keymapFn else keymapBase,
+                onAssignKeyAction = onAssignKeyAction,
+                onResetLayerLocal = onResetCurrentLayer,
+                macros = macros,
+                isBusy = isBusy,
+                onSetBusy = onSetBusy
+            )
+            KeyboardTab.MACROS -> MacrosWorkspacePanel(
+                macros = macros,
+                onUpdateMacros = onUpdateMacros,
+                onPlaceholderNotice = onPlaceholderNotice
+            )
+            KeyboardTab.SCREEN -> ScreenPanel(
+                driver = driver,
+                scope = scope,
+                usbHostManager = usbHostManager,
+                isOnline = isOnline,
+                linkRole = linkRole,
+                isBusy = isBusy,
+                onSetBusy = onSetBusy,
+                onPlaceholderNotice = onPlaceholderNotice
+            )
+            KeyboardTab.CONFIGURATION -> SettingsBackupPanel(
+                backupManager = backupManager,
+                usbHostManager = usbHostManager,
+                liveApplyEngine = liveApplyEngine,
+                scope = scope,
+                activeDriver = driver,
+                isOnline = isOnline,
+                linkRole = linkRole,
+                isBusy = isBusy,
+                onSetBusy = onSetBusy,
+                onOpenBackupFile = onImportJson,
+                onExportBackupFile = onExportBackupFile,
+                onRestoreDefaultsRequested = onRestoreDefaultsRequested
+            )
+            KeyboardTab.DEVICE -> DeviceHardwareSection(
+                driver = driver,
+                connectionState = connectionState,
+                deviceInfo = deviceInfo,
+                isOnline = isOnline,
+                isBusy = isBusy,
+                onReadDeviceInfo = onReadDeviceInfo,
+                onDumpSnapshot = onQuickBackup,
+                onRestoreDefaults = onRestoreDefaultsRequested,
+                onSelectUsbInterface = onSelectUsbInterface,
+                onOpenHexConsole = onOpenHexConsole
+            )
         }
     }
 }

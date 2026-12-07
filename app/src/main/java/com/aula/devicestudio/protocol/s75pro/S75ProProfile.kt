@@ -101,31 +101,23 @@ object S75ProProfile {
     }
 
     object DongleCmd {
-        const val PING = 0x02
         const val LIGHT = 0x05
         const val SETTINGS = 0x07
         const val MACRO = 0x09
-        const val LIVE_LIGHT = 0x0B
         const val TIME = 0x0C
-        const val BEGIN = 0x0F
         const val KEYMAP = 0x10
         const val KEYMAP_FN = 0x12
         const val USER_LIGHT = 0x14
-        const val RESET = 0x1F
         const val BATTERY = 0x20
 
         fun nameOf(cmd: Int): String = when (cmd and 0xFF) {
-            PING -> "PING"
             LIGHT -> "LIGHT"
             SETTINGS -> "SETTINGS"
             MACRO -> "MACRO"
-            LIVE_LIGHT -> "LIVE_LIGHT"
             TIME -> "TIME"
-            BEGIN -> "BEGIN"
             KEYMAP -> "KEYMAP"
             KEYMAP_FN -> "KEYMAP_FN"
             USER_LIGHT -> "USER_LIGHT"
-            RESET -> "RESET"
             BATTERY -> "BATTERY"
             else -> "0x%02X".format(cmd and 0xFF)
         }
@@ -522,123 +514,15 @@ object S75ProProfile {
         return result
     }
 
-    fun liveLightBlock(colors: Map<Int, Triple<Int, Int, Int>>): ByteArray {
-        val buf = ByteArray(LIVE_PACKETS * USB_PACKET_SIZE)
-        LAYOUT.take(buf.size / 4).forEachIndexed { i, k ->
-            val rgb = colors[k.code]
-            val off = i * 4
-            buf[off] = (k.light and 0xFF).toByte()
-            if (rgb != null) {
-                buf[off + 1] = (rgb.first and 0xFF).toByte()
-                buf[off + 2] = (rgb.second and 0xFF).toByte()
-                buf[off + 3] = (rgb.third and 0xFF).toByte()
-            }
-        }
-        return buf
-    }
-
-    // ---- Macros (aula04.ts) ----
-
-    object MacroEvent {
-        const val KEY_DOWN = 0xB0
-        const val KEY_UP = 0x30
-        const val MOUSE_DOWN = 0x90
-        const val MOUSE_UP = 0x10
-        const val DELAY = 0x50
-    }
-
-    data class MacroStep(
-        val kind: String, // "KEY_DOWN", "KEY_UP", "MOUSE_DOWN", "MOUSE_UP", "DELAY"
-        val code: Int = 0,
-        val ms: Int = 50
-    )
-
-    data class MacroDef(
-        val steps: List<MacroStep> = emptyList()
-    )
-
-    private const val MACRO_TABLE = 400
-    private const val MACRO_MAX = 0xE00
-
-    private fun macroBody(macros: List<MacroDef>): Pair<ByteArray, Int> {
-        val buf = ByteArray(MACRO_MAX)
-        var off = MACRO_TABLE
-        val capped = macros.take(100)
-        for (i in 0 until 100) {
-            val steps = capped.getOrNull(i)?.steps.orEmpty()
-            if (steps.isEmpty()) {
-                buf[i * 4] = 0xFF.toByte()
-                buf[i * 4 + 1] = 0xFF.toByte()
-                buf[i * 4 + 2] = 0xFF.toByte()
-                buf[i * 4 + 3] = 0xFF.toByte()
-                continue
-            }
-            require(off + 8 + steps.size * 4 <= MACRO_MAX - 64) { "Macro memory full (max ${MACRO_MAX - 64}B)" }
-            buf[i * 4] = (off and 0xFF).toByte()
-            buf[i * 4 + 1] = ((off ushr 8) and 0xFF).toByte()
-            buf[off] = (steps.size and 0xFF).toByte()
-            buf[off + 1] = ((steps.size ushr 8) and 0xFF).toByte()
-            steps.forEachIndexed { j, s ->
-                val o = off + 8 + j * 4
-                when (s.kind.uppercase()) {
-                    "DELAY" -> {
-                        val ms = s.ms.coerceIn(10, 0xFFFF)
-                        buf[o] = (ms and 0xFF).toByte()
-                        buf[o + 1] = ((ms ushr 8) and 0xFF).toByte()
-                        buf[o + 2] = 0x00
-                        buf[o + 3] = MacroEvent.DELAY.toByte()
-                    }
-                    "KEY_DOWN" -> {
-                        buf[o + 2] = (s.code and 0xFF).toByte()
-                        buf[o + 3] = MacroEvent.KEY_DOWN.toByte()
-                    }
-                    "KEY_UP" -> {
-                        buf[o + 2] = (s.code and 0xFF).toByte()
-                        buf[o + 3] = MacroEvent.KEY_UP.toByte()
-                    }
-                    "MOUSE_DOWN" -> {
-                        buf[o + 2] = (s.code and 0xFF).toByte()
-                        buf[o + 3] = MacroEvent.MOUSE_DOWN.toByte()
-                    }
-                    "MOUSE_UP" -> {
-                        buf[o + 2] = (s.code and 0xFF).toByte()
-                        buf[o + 3] = MacroEvent.MOUSE_UP.toByte()
-                    }
-                }
-            }
-            off += 8 + steps.size * 4
-        }
-        return buf to off
-    }
-
-    fun macroBlock(macros: List<MacroDef>): Pair<ByteArray, Int> {
-        val (buf, len) = macroBody(macros)
-        val packets = (len shr 6) + if (len % 64 == 0) 1 else 2
+    fun emptyMacroBlock(): Pair<ByteArray, Int> {
+        val buf = ByteArray(0xE00)
+        // 100 entries x 4 bytes = FF FF FF FF (empty macro table)
+        for (i in 0 until 400) buf[i] = 0xFF.toByte()
+        val packets = (400 shr 6) + 2 // 8 packets = 512 bytes
         val out = buf.copyOf(packets * USB_PACKET_SIZE)
         tagAa55(out, out.size - 2)
         return out to packets
     }
-
-    fun macroBlockWireless(macros: List<MacroDef>): Triple<ByteArray, Int, Int> {
-        val (buf, len) = macroBody(macros)
-        val chunks = (len / 28) + 1 + if (len % 28 != 0) 1 else 0
-        val out = ByteArray(chunks * 28)
-        System.arraycopy(buf, 0, out, 0, min(len, out.size))
-        tagAa55(out, out.size - 2)
-        return Triple(out, chunks, len % 28)
-    }
-
-    fun dongleMacroChunks(macros: List<MacroDef>): List<ByteArray> {
-        val (data, chunks, lastLen) = macroBlockWireless(macros)
-        return (0 until chunks).map { i ->
-            val start = i * 28
-            val slice = data.copyOfRange(start, min(start + 28, data.size))
-            val len = if (i == chunks - 1 && lastLen != 0) lastLen else 0x1C
-            dongleFrame(DongleCmd.MACRO, len, i, slice)
-        }
-    }
-
-    fun emptyMacroBlock(): Pair<ByteArray, Int> = macroBlock(emptyList())
 
     // ---- 2.4 GHz Dongle 32-byte framing ----
 
