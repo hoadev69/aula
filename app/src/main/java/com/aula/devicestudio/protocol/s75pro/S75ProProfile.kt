@@ -101,20 +101,24 @@ object S75ProProfile {
     }
 
     object DongleCmd {
+        const val PING = 0x02
         const val LIGHT = 0x05
         const val SETTINGS = 0x07
         const val MACRO = 0x09
         const val TIME = 0x0C
+        const val BEGIN = 0x0F
         const val KEYMAP = 0x10
         const val KEYMAP_FN = 0x12
         const val USER_LIGHT = 0x14
         const val BATTERY = 0x20
 
         fun nameOf(cmd: Int): String = when (cmd and 0xFF) {
+            PING -> "PING"
             LIGHT -> "LIGHT"
             SETTINGS -> "SETTINGS"
             MACRO -> "MACRO"
             TIME -> "TIME"
+            BEGIN -> "BEGIN"
             KEYMAP -> "KEYMAP"
             KEYMAP_FN -> "KEYMAP_FN"
             USER_LIGHT -> "USER_LIGHT"

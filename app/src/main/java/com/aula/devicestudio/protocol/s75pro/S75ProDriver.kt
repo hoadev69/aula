@@ -84,6 +84,14 @@ class S75ProDriver : DeviceDriver {
                 )
                 FeatureApplyOutcome.SentUnconfirmed
             }
+            DeviceFeature.KB_KEYMAP -> {
+                val pair = value as? Pair<*, *> ?: return FeatureApplyOutcome.Failed("Invalid keymap payload")
+                val fnLayer = pair.first as? Boolean ?: return FeatureApplyOutcome.Failed("Invalid fnLayer flag")
+                val actions = pair.second as? Map<Int, S75ProProfile.KeyAction>
+                    ?: return FeatureApplyOutcome.Failed("Invalid keymap map")
+                applyKeymap(transport, linkRole, fnLayer, actions)
+                FeatureApplyOutcome.SentUnconfirmed
+            }
             DeviceFeature.KB_SETTINGS -> {
                 val settings = value as? Map<String, Int> ?: return FeatureApplyOutcome.Failed("Invalid settings map")
                 applySettings(transport, linkRole, settings)
@@ -138,6 +146,11 @@ class S75ProDriver : DeviceDriver {
 
     override fun readDeviceInfo(transport: UsbHostManager, linkRole: LinkRole): DeviceInfoResult {
         if (linkRole == LinkRole.DONGLE) {
+            val pingReq = S75ProProfile.dongleFrame(S75ProProfile.DongleCmd.PING, 0x00, 0)
+            val pingRx = transport.transferInterrupt(pingReq, timeoutMs = 400, readResponse = true)
+            val pingOk = pingRx != null && pingRx.isNotEmpty() &&
+                (pingRx[0].toInt() and 0xFF) == S75ProProfile.DongleCmd.PING
+
             val req = S75ProProfile.dongleFrame(S75ProProfile.DongleCmd.BATTERY, 0x01, 0)
             val rx = transport.transferInterrupt(req, timeoutMs = 600, readResponse = true)
             val pct = if (rx != null && rx.size >= 4 && (rx[0].toInt() and 0xFF) == S75ProProfile.DongleCmd.BATTERY) {
@@ -150,11 +163,12 @@ class S75ProDriver : DeviceDriver {
                 linkRole = linkRole,
                 batteryPercent = pct,
                 charging = false,
-                notes = listOf(
+                notes = listOfNotNull(
+                    if (pingOk) "Dongle Ping (0x02): OK" else "Dongle Ping (0x02): không phản hồi",
                     if (pct != null) "Đã đọc pin qua 2.4G Dongle: $pct%"
                     else "Dongle không phản hồi pin (bàn phím có thể đang ngủ hoặc ở chế độ USB/BT)."
                 ),
-                rawPackets = listOfNotNull(rx)
+                rawPackets = listOfNotNull(pingRx, rx)
             )
         }
 

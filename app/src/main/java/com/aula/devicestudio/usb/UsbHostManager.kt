@@ -453,12 +453,25 @@ class UsbHostManager(private val context: Context) {
                 val byIface = matchingNodes.mapNotNull { n -> n.interfaceNumber?.let { it to n } }.toMap()
                 val bestIdx = resolveBestInterfaceIndex(summary)
                 val bestIfaceId = summary.interfaces.getOrNull(bestIdx)?.id ?: bestIdx
-                val targetNode = byIface[bestIfaceId]
-                    ?: byIface[bestIdx]
-                    ?: matchingNodes.firstOrNull { node ->
-                        val prefPage = summary.matchedUsbRule?.preferredUsagePage ?: return@firstOrNull false
-                        node.parsedDescriptor?.collections?.any { it.usagePage == prefPage } == true
+                val targetNode = matchingNodes.firstOrNull { node ->
+                    val desc = node.parsedDescriptor ?: return@firstOrNull false
+                    val prefPage = summary.matchedUsbRule?.preferredUsagePage
+                    val matchesPrefPage = prefPage != null && desc.collections.any { it.usagePage == prefPage }
+                    val matchesRuleRole = when {
+                        device.vendorId == 0x0C45 && device.productId == 0x800A ->
+                            desc.expectedReportBytes(HidReportType.FEATURE, 0) == 64
+                        device.vendorId == 0x05AC || (device.vendorId == 0x0C45 && device.productId == 0xFEFE) ->
+                            desc.expectedReportBytes(HidReportType.OUTPUT, 0) == 32 &&
+                                desc.expectedReportBytes(HidReportType.INPUT, 0) == 32
+                        device.vendorId == 0x320F ->
+                            desc.collections.any { it.usagePage == 0xFF1C && it.usage == 0x0092 } ||
+                                desc.hasReportId(HidReportType.OUTPUT, 0x04)
+                        else -> false
                     }
+                    matchesPrefPage || matchesRuleRole
+                }
+                    ?: byIface[bestIfaceId]
+                    ?: byIface[bestIdx]
                     ?: matchingNodes.firstOrNull()
 
                 if (targetNode == null) {
@@ -628,7 +641,7 @@ class UsbHostManager(private val context: Context) {
                     .filter { it.deviceId != rootMain }
                     .sortedWith(
                         compareByDescending<HidrawDeviceInfo> {
-                            it.parsedDescriptor?.collections?.any { c -> c.usagePage == 0xFF68 } == true
+                            it.parsedDescriptor?.collections?.any { c -> c.usagePage == 0x1001 || c.usagePage == 0xFF68 } == true
                         }.thenByDescending { it.parsedDescriptor?.maxReportBytes(HidReportType.OUTPUT) ?: 0 }
                     )
                     .firstOrNull()

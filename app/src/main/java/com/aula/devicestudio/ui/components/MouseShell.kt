@@ -104,11 +104,28 @@ fun MouseShell(
 
     androidx.compose.runtime.LaunchedEffect(perfReadback) {
         if (perfReadback != null) {
+            val readStages = (perfReadback["dpiStages"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() }
+            val readColors = (perfReadback["dpiColors"] as? List<*>)?.mapNotNull { item ->
+                val t = item as? Triple<*, *, *> ?: return@mapNotNull null
+                Triple(
+                    (t.first as? Number)?.toInt() ?: 255,
+                    (t.second as? Number)?.toInt() ?: 255,
+                    (t.third as? Number)?.toInt() ?: 255
+                )
+            }
             draft = draft.copy(
+                pollingRateHz = (perfReadback["pollingRateHz"] as? Number)?.toInt() ?: draft.pollingRateHz,
+                dpiStages = if (readStages != null && readStages.size == 6) readStages else draft.dpiStages,
+                dpiColors = if (readColors != null && readColors.size == 6) readColors else draft.dpiColors,
+                dpiStageCount = (perfReadback["dpiStageCount"] as? Number)?.toInt() ?: draft.dpiStageCount,
+                activeDpiStage = (perfReadback["activeDpiStage"] as? Number)?.toInt() ?: draft.activeDpiStage,
+                liftOffMm = (perfReadback["liftOffMm"] as? Number)?.toInt() ?: draft.liftOffMm,
+                motionSync = (perfReadback["motionSync"] as? Boolean) ?: draft.motionSync,
+                angleSnapping = (perfReadback["angleSnapping"] as? Boolean) ?: draft.angleSnapping,
+                rippleControl = (perfReadback["rippleControl"] as? Boolean) ?: draft.rippleControl,
                 ledMode = (perfReadback["ledMode"] as? Number)?.toInt() ?: draft.ledMode,
                 ledBrightness = (perfReadback["ledBrightness"] as? Number)?.toInt() ?: draft.ledBrightness,
                 ledSpeed = (perfReadback["ledSpeed"] as? Number)?.toInt() ?: draft.ledSpeed,
-                activeDpiStage = (perfReadback["activeStage"] as? Number)?.toInt() ?: draft.activeDpiStage,
                 clickDebounceMs = (perfReadback["debounceMs"] as? Number)?.toInt() ?: draft.clickDebounceMs,
                 sleepSeconds = (perfReadback["sleepSeconds"] as? Number)?.toInt() ?: draft.sleepSeconds,
                 dpiLedMode = (perfReadback["dpiLedMode"] as? Number)?.toInt() ?: draft.dpiLedMode,
@@ -467,7 +484,7 @@ private fun MouseDpiSection(
                                             )
                                             .clickable(enabled = inCycle) {
                                                 val next = draft.copy(activeDpiStage = idx)
-                                                onUpdateDraft(next, DeviceFeature.MOUSE_DPI, next.dpiStages.getOrElse(idx) { 800 }, 0L)
+                                                onUpdateDraft(next, DeviceFeature.MOUSE_DPI_STAGES, mapOf("activeDpiStage" to idx), 0L)
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -484,7 +501,7 @@ private fun MouseDpiSection(
                                         onValueChange = { nv ->
                                             val snapped = ((nv / 50) * 50).coerceIn(50, 26000)
                                             val updated = draft.dpiStages.toMutableList().apply { this[idx] = snapped }
-                                            onUpdateDraft(draft.copy(dpiStages = updated), DeviceFeature.MOUSE_DPI, snapped, 0L)
+                                            onUpdateDraft(draft.copy(dpiStages = updated), DeviceFeature.MOUSE_DPI_STAGES, mapOf("dpiStages" to updated), 0L)
                                         },
                                         range = 50..26000,
                                         suffix = "DPI",
@@ -498,7 +515,7 @@ private fun MouseDpiSection(
                                             onValueChange = { raw ->
                                                 val snapped = ((raw.roundToInt() / 50) * 50).coerceIn(50, 26000)
                                                 val updated = draft.dpiStages.toMutableList().apply { this[idx] = snapped }
-                                                onUpdateDraft(draft.copy(dpiStages = updated), DeviceFeature.MOUSE_DPI, snapped, 180L)
+                                                onUpdateDraft(draft.copy(dpiStages = updated), DeviceFeature.MOUSE_DPI_STAGES, mapOf("dpiStages" to updated), 180L)
                                             },
                                             valueRange = 50f..26000f,
                                             enabled = inCycle
@@ -519,7 +536,7 @@ private fun MouseDpiSection(
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .clickable(enabled = inCycle) {
                                                     val updated = draft.dpiStages.toMutableList().apply { this[idx] = preset }
-                                                    onUpdateDraft(draft.copy(dpiStages = updated), DeviceFeature.MOUSE_DPI, preset, 0L)
+                                                    onUpdateDraft(draft.copy(dpiStages = updated), DeviceFeature.MOUSE_DPI_STAGES, mapOf("dpiStages" to updated), 0L)
                                                 }
                                         ) {
                                             Text(
@@ -795,7 +812,10 @@ private fun MousePerformanceSection(
                             border = BorderStroke(1.dp, if (active) StudioColors.Primary else StudioColors.Border),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable { onUpdateDraft(draft.copy(pollingRateHz = hz)) }
+                                .clickable {
+                                    onUpdateDraft(draft.copy(pollingRateHz = hz))
+                                    onApplySetting(mapOf("pollingRateHz" to hz), 0L)
+                                }
                         ) {
                             Text(
                                 text = label,
@@ -925,9 +945,12 @@ private fun MousePerformanceSection(
             ) {
                 SettingRow(label = s.perfLodLabel, description = s.perfLodDesc) {
                     SegmentedControl(
-                        options = listOf(7 to "0.7 mm", 10 to "1.0 mm", 20 to "2.0 mm"),
+                        options = listOf(10 to "1.0 mm", 20 to "2.0 mm"),
                         selected = draft.liftOffMm,
-                        onSelect = { onUpdateDraft(draft.copy(liftOffMm = it)) }
+                        onSelect = {
+                            onUpdateDraft(draft.copy(liftOffMm = it))
+                            onApplySetting(mapOf("lodMm" to it), 0L)
+                        }
                     )
                 }
                 HorizontalDivider(color = StudioColors.Border)
@@ -935,19 +958,28 @@ private fun MousePerformanceSection(
                     label = s.perfMotionSyncLabel,
                     description = s.perfMotionSyncDesc,
                     checked = draft.motionSync,
-                    onCheckedChange = { onUpdateDraft(draft.copy(motionSync = it)) }
+                    onCheckedChange = {
+                        onUpdateDraft(draft.copy(motionSync = it))
+                        onApplySetting(mapOf("motionSync" to it), 0L)
+                    }
                 )
                 StudioToggle(
                     label = s.perfAngleSnapLabel,
                     description = s.perfAngleSnapDesc,
                     checked = draft.angleSnapping,
-                    onCheckedChange = { onUpdateDraft(draft.copy(angleSnapping = it)) }
+                    onCheckedChange = {
+                        onUpdateDraft(draft.copy(angleSnapping = it))
+                        onApplySetting(mapOf("angleSnapping" to it), 0L)
+                    }
                 )
                 StudioToggle(
                     label = s.perfRippleLabel,
                     description = s.perfRippleDesc,
                     checked = draft.rippleControl,
-                    onCheckedChange = { onUpdateDraft(draft.copy(rippleControl = it)) }
+                    onCheckedChange = {
+                        onUpdateDraft(draft.copy(rippleControl = it))
+                        onApplySetting(mapOf("rippleControl" to it), 0L)
+                    }
                 )
             }
 

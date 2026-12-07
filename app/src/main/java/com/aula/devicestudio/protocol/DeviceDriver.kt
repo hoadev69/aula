@@ -148,6 +148,7 @@ enum class DeviceFeature(val key: String, val kind: DeviceKind) {
     MOUSE_DPI_STAGES("dpi_stages", DeviceKind.MOUSE),
     MOUSE_POLLING_RATE("polling", DeviceKind.MOUSE),
     MOUSE_BUTTONS("buttons", DeviceKind.MOUSE),
+    MOUSE_PERFORMANCE("performance", DeviceKind.MOUSE),
     KB_LIGHTING("lighting", DeviceKind.KEYBOARD),
     KB_SIDE_BAR("bar_light", DeviceKind.KEYBOARD),
     KB_PER_KEY_RGB("per_key_rgb", DeviceKind.KEYBOARD),
