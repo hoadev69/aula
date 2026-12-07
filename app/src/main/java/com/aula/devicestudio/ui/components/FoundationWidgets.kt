@@ -77,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -130,7 +131,11 @@ fun AppHeader(
                     modifier = Modifier
                         .size(24.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(StudioColors.Primary),
+                        .background(
+                            Brush.linearGradient(
+                                listOf(StudioColors.Primary, StudioColors.PrimaryLight)
+                            )
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -427,8 +432,13 @@ fun SettingsCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = StudioColors.Panel,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, StudioColors.Border)
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(
+            1.dp,
+            Brush.verticalGradient(
+                listOf(StudioColors.BorderLight.copy(alpha = 0.72f), StudioColors.Border)
+            )
+        )
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),

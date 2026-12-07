@@ -1,5 +1,11 @@
 package com.aula.devicestudio.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -41,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.PaintingStyle
@@ -234,6 +241,16 @@ fun KeyboardView(
                 val currentOnKeyPaint by rememberUpdatedState(onKeyPaint)
                 val currentOnKeyClick by rememberUpdatedState(onKeyClick)
                 val currentOnKeyRightClick by rememberUpdatedState(onKeyRightClick)
+                val rgbTransition = rememberInfiniteTransition(label = "kbRgbWave")
+                val rgbPhase by rgbTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(3200, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "kbRgbPhase"
+                )
 
                 Canvas(
                     modifier = Modifier
@@ -325,11 +342,33 @@ fun KeyboardView(
                         cornerRadius = CornerRadius(16f * scale, 16f * scale)
                     )
                     drawRoundRect(
-                        color = Color(0xFF222C3E),
+                        color = Color(0xFF283349),
                         topLeft = Offset(frameLeft, frameTop),
                         size = Size(frameWidth, frameHeight),
                         cornerRadius = CornerRadius(16f * scale, 16f * scale),
                         style = Stroke(width = 1.5f * scale)
+                    )
+
+                    // Animated Side-Bar RGB Light Strip along bottom bezel
+                    val barStart = frameLeft + 18f * scale
+                    val barWidth = (frameWidth - 36f * scale).coerceAtLeast(10f)
+                    val barY = frameTop + frameHeight - 6.5f * scale
+                    val shift = rgbPhase * barWidth
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                StudioColors.Primary,
+                                Color(0xFF38BDF8),
+                                Color(0xFFA855F7),
+                                StudioColors.Primary
+                            ),
+                            startX = barStart - shift,
+                            endX = barStart + barWidth * 2f - shift
+                        ),
+                        topLeft = Offset(barStart, barY),
+                        size = Size(barWidth, 3f * scale),
+                        cornerRadius = CornerRadius(2f * scale, 2f * scale),
+                        alpha = 0.85f
                     )
 
                     // Draw Top-Right Screen & Knob area
@@ -373,7 +412,7 @@ fun KeyboardView(
                         val isSelected = selectedKeys.contains(k.def.code)
                         val isHovered = hoveredKeyCode == k.def.code
 
-                        // Key LED underglow
+                        // Key LED underglow (custom per-key or subtle animated ambient wave)
                         if (rgb != null) {
                             val glowColor = Color(
                                 rgb.first.coerceIn(0, 255),
@@ -387,7 +426,25 @@ fun KeyboardView(
                                 size = Size(kw + 5f * scale, kh + 5f * scale),
                                 cornerRadius = CornerRadius(6f * scale, 6f * scale)
                             )
+                        } else if (perKeyColors.isEmpty()) {
+                            val normPos = ((k.nx - minX) / boardWidth).coerceIn(0f, 1f)
+                            val hue = ((normPos * 360f + rgbPhase * 360f) % 360f)
+                            val ambient = Color.hsv(hue, 0.72f, 0.9f, alpha = 0.14f)
+                            drawRoundRect(
+                                color = ambient,
+                                topLeft = Offset(kx - 1.5f * scale, ky - 1.5f * scale),
+                                size = Size(kw + 3f * scale, kh + 3f * scale),
+                                cornerRadius = CornerRadius(5.5f * scale, 5.5f * scale)
+                            )
                         }
+
+                        // 3D Keycap bottom shadow lip
+                        drawRoundRect(
+                            color = Color(0xFF0A0D14),
+                            topLeft = Offset(kx, ky + 2f * scale),
+                            size = Size(kw, kh),
+                            cornerRadius = CornerRadius(4.5f * scale, 4.5f * scale)
+                        )
 
                         // Keycap body
                         val keycapColor = when {

@@ -1,6 +1,7 @@
 package com.aula.devicestudio.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -51,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -721,6 +723,26 @@ private fun MouseButtonsSection(
                 ) {
                     val wPx = constraints.maxWidth
                     val hPx = constraints.maxHeight
+                    val activeRgb = draft.dpiColors.getOrElse(draft.activeDpiStage) { Triple(255, 90, 31) }
+                    val dpiLedColor by animateColorAsState(
+                        targetValue = Color(
+                            activeRgb.first.coerceIn(0, 255),
+                            activeRgb.second.coerceIn(0, 255),
+                            activeRgb.third.coerceIn(0, 255)
+                        ),
+                        animationSpec = tween(StudioMotion.StandardMs, easing = StudioMotion.EaseOutExpo),
+                        label = "mouseDpiLedColor"
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .size(220.dp)
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(dpiLedColor.copy(alpha = 0.22f), Color.Transparent)
+                                )
+                            )
+                    )
 
                     DeviceAssetImage(
                         modelId = driver.profile.id,
@@ -729,6 +751,31 @@ private fun MouseButtonsSection(
                             .size(270.dp)
                             .alpha(0.92f)
                     )
+
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(StudioColors.PanelVariant.copy(alpha = 0.9f))
+                            .border(1.dp, StudioColors.Border, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(dpiLedColor)
+                        )
+                        Text(
+                            text = "${draft.dpiStages.getOrElse(draft.activeDpiStage) { 800 }} DPI · ${draft.pollingRateHz} Hz",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = StudioColors.TextPrimary
+                        )
+                    }
 
                     slots.forEach { slot ->
                         val active = slot.slot == draft.selectedButtonSlot
