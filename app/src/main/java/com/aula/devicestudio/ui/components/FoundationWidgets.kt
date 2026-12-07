@@ -1,6 +1,13 @@
 package com.aula.devicestudio.ui.components
 
 import android.graphics.BitmapFactory
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -73,6 +80,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -89,6 +97,7 @@ import com.aula.devicestudio.protocol.LinkRole
 import com.aula.devicestudio.protocol.LiveApplyStatus
 import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.theme.StudioColors
+import com.aula.devicestudio.ui.theme.StudioMotion
 
 /**
  * Desktop top AppHeader (44dp height, matching AULA Toolkit TitleBar).
@@ -300,11 +309,28 @@ fun <T> TabNavigation(
                 val active = tab.id == selectedTab
                 val interaction = remember { MutableInteractionSource() }
                 val hovered by interaction.collectIsHoveredAsState()
-                val textColor = when {
-                    active -> StudioColors.TextPrimary
-                    hovered -> StudioColors.TextPrimary
-                    else -> StudioColors.TextSecondary
-                }
+                val textColor by animateColorAsState(
+                    targetValue = when {
+                        active || hovered -> StudioColors.TextPrimary
+                        else -> StudioColors.TextSecondary
+                    },
+                    animationSpec = tween(StudioMotion.MicroMs),
+                    label = "tabTextColor"
+                )
+                val indicatorColor by animateColorAsState(
+                    targetValue = when {
+                        active -> StudioColors.Primary
+                        hovered -> StudioColors.BorderLight
+                        else -> Color.Transparent
+                    },
+                    animationSpec = tween(StudioMotion.StandardMs, easing = StudioMotion.EaseOutExpo),
+                    label = "tabIndicatorColor"
+                )
+                val indicatorScale by animateFloatAsState(
+                    targetValue = if (active || hovered) 1f else 0.25f,
+                    animationSpec = tween(StudioMotion.StandardMs, easing = StudioMotion.EaseOutExpo),
+                    label = "tabIndicatorScale"
+                )
 
                 Column(
                     modifier = Modifier
@@ -335,13 +361,8 @@ fun <T> TabNavigation(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(2.dp)
-                            .background(
-                                when {
-                                    active -> StudioColors.Primary
-                                    hovered -> StudioColors.BorderLight
-                                    else -> Color.Transparent
-                                }
-                            )
+                            .graphicsLayer { scaleX = indicatorScale }
+                            .background(indicatorColor)
                     )
                 }
             }
@@ -780,14 +801,36 @@ fun ConnectionBadge(
 @Composable
 fun LiveApplyStatusBadge(status: LiveApplyStatus) {
     val s = I18n.S
-    val color = when (status) {
+    val targetColor = when (status) {
         LiveApplyStatus.APPLIED, LiveApplyStatus.READBACK -> StudioColors.AccentGreen
         LiveApplyStatus.PENDING, LiveApplyStatus.APPLYING, LiveApplyStatus.SENT_UNCONFIRMED -> StudioColors.PrimaryLight
         LiveApplyStatus.FAILED -> StudioColors.AccentRed
         LiveApplyStatus.UNSUPPORTED, LiveApplyStatus.UNKNOWN -> StudioColors.AccentAmber
         LiveApplyStatus.SELECTED -> StudioColors.TextSecondary
     }
-    StatusBadge(text = s.liveStatusLabel(status), color = color)
+    val color by animateColorAsState(
+        targetValue = targetColor,
+        animationSpec = tween(StudioMotion.StandardMs, easing = StudioMotion.EaseOutExpo),
+        label = "liveBadgeColor"
+    )
+    val isInFlight = status == LiveApplyStatus.APPLYING || status == LiveApplyStatus.PENDING
+    val pulseAlpha = if (isInFlight) {
+        val infiniteTransition = rememberInfiniteTransition(label = "liveBadgePulse")
+        infiniteTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.52f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(550),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "liveBadgeAlpha"
+        ).value
+    } else {
+        1f
+    }
+    Box(modifier = Modifier.graphicsLayer { alpha = pulseAlpha }) {
+        StatusBadge(text = s.liveStatusLabel(status), color = color)
+    }
 }
 
 @Composable

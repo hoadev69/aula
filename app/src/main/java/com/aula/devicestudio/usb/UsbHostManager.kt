@@ -419,8 +419,25 @@ class UsbHostManager(private val context: Context) {
             return
         }
 
+        val hintsByIdx = probeHidDescriptors(device)
         val preferredId = summary.matchedUsbRule?.preferredInterface
+        val isAula04 = summary.matchedDriver?.profile?.protocolName == "aula04"
+        val role = summary.linkRole
+
+        val descriptorMatchIdx = if (isAula04 && hintsByIdx.isNotEmpty()) {
+            when (role) {
+                LinkRole.USB -> summary.interfaces.indexOfFirst { hintsByIdx[it.index]?.hasFeature64 == true }
+                LinkRole.DONGLE -> summary.interfaces.indexOfFirst {
+                    val h = hintsByIdx[it.index]
+                    h != null && h.hasOutput32 && h.hasInput32 && it.endpoints.any { ep -> ep.direction == UsbConstants.USB_DIR_IN }
+                }
+            }
+        } else {
+            -1
+        }
+
         val bestIdx = when {
+            descriptorMatchIdx >= 0 -> descriptorMatchIdx
             preferredId != null -> {
                 val byId = summary.interfaces.indexOfFirst { it.id == preferredId || it.index == preferredId }
                 if (byId >= 0) byId else summary.interfaces.indexOfFirst { it.isLikelyConfigInterface }.coerceAtLeast(0)
@@ -438,6 +455,24 @@ class UsbHostManager(private val context: Context) {
                 _connectionState.value = UsbConnectionState.Failed(summary, "Could not claim USB interface")
             }
         }
+    }
+
+    private fun readHidReportDescriptor(conn: UsbDeviceConnection, interfaceId: Int): ByteArray? {
+        val buf = ByteArray(512)
+        val len = conn.controlTransfer(0x81, 0x06, 0x2200, interfaceId, buf, buf.size, 500)
+        return if (len > 0) buf.copyOf(len) else null
+    }
+
+    private fun probeHidDescriptors(device: UsbDevice): Map<Int, HidDescriptorHints> {
+        val conn = synchronized(transferLock) { connection } ?: return emptyMap()
+        val result = linkedMapOf<Int, HidDescriptorHints>()
+        for (idx in 0 until device.interfaceCount) {
+            val iface = device.getInterface(idx)
+            if (iface.interfaceClass != UsbConstants.USB_CLASS_HID) continue
+            val raw = runCatching { readHidReportDescriptor(conn, iface.id) }.getOrNull() ?: continue
+            result[idx] = HidReportDescriptorParser.parse(raw)
+        }
+        return result
     }
 
     fun selectInterface(interfaceListIndex: Int): Boolean {
@@ -550,9 +585,16 @@ class UsbHostManager(private val context: Context) {
                 return null
             }
 
-            // Prefer vendor-specific or higher OUT maxPacketSize / later HID collection
+            // Prefer UsagePage 0x1001 (TFT screen), then vendor-specific or higher OUT maxPacketSize / later HID collection
+            val tftScreenIdx = candidates.firstOrNull { (idx, iface, _) ->
+                iface.interfaceClass == UsbConstants.USB_CLASS_HID &&
+                    readHidReportDescriptor(conn, iface.id)?.let { HidReportDescriptorParser.parse(it).isTftScreen } == true
+            }?.first
+
             val sorted = candidates.sortedWith(
                 compareByDescending<Triple<Int, UsbInterface, Pair<UsbEndpoint, UsbEndpoint>>> {
+                    it.first == tftScreenIdx
+                }.thenByDescending {
                     it.second.interfaceClass == UsbConstants.USB_CLASS_VENDOR_SPEC
                 }.thenByDescending { it.third.first.maxPacketSize }
                     .thenByDescending { it.first }
@@ -776,7 +818,10 @@ class UsbHostManager(private val context: Context) {
         timeoutMs: Int = 600,
         readResponse: Boolean = true,
         reportIdFallback: Int = 0,
-        quiet: Boolean = false
+        quiet: Boolean = false,
+        interTransferDelayMs: Long = 0L,
+        readTimeoutMs: Int = timeoutMs,
+        purgeBeforeWrite: Boolean = false
     ): ByteArray? {
         synchronized(transferLock) {
             val conn = connection ?: run {
@@ -786,6 +831,14 @@ class UsbHostManager(private val context: Context) {
             val iface = claimedInterface ?: run {
                 if (!quiet) log(LogLevel.ERROR, "transferInterrupt: Chưa claim interface.")
                 return null
+            }
+
+            val epInForPurge = inEndpoint
+            if (purgeBeforeWrite && epInForPurge != null) {
+                val drainBuf = ByteArray(epInForPurge.maxPacketSize.coerceAtLeast(outData.size))
+                repeat(2) {
+                    if (conn.bulkTransfer(epInForPurge, drainBuf, drainBuf.size, 5) < 0) return@repeat
+                }
             }
 
             val epOut = outEndpoint
@@ -822,9 +875,13 @@ class UsbHostManager(private val context: Context) {
                 return null
             }
 
+            if (interTransferDelayMs > 0L) {
+                Thread.sleep(interTransferDelayMs)
+            }
+
             val rxSize = epIn.maxPacketSize.coerceAtLeast(outData.size)
             val rxBuf = ByteArray(rxSize)
-            val received = conn.bulkTransfer(epIn, rxBuf, rxBuf.size, timeoutMs)
+            val received = conn.bulkTransfer(epIn, rxBuf, rxBuf.size, readTimeoutMs)
             if (received < 0) {
                 if (!quiet) {
                     log(

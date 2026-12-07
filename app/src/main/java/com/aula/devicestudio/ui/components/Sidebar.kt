@@ -1,5 +1,12 @@
 package com.aula.devicestudio.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,6 +61,7 @@ import com.aula.devicestudio.protocol.LinkRole
 import com.aula.devicestudio.ui.i18n.I18n
 import com.aula.devicestudio.ui.model.AppDestination
 import com.aula.devicestudio.ui.theme.StudioColors
+import com.aula.devicestudio.ui.theme.StudioMotion
 import com.aula.devicestudio.usb.UsbConnectionState
 import com.aula.devicestudio.usb.UsbDeviceSummary
 
@@ -77,7 +86,11 @@ fun Sidebar(
     onRescanUsb: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val width = if (collapsed) 68.dp else 248.dp
+    val width by animateDpAsState(
+        targetValue = if (collapsed) 68.dp else 248.dp,
+        animationSpec = tween(StudioMotion.LayoutMs, easing = StudioMotion.EaseOutExpo),
+        label = "sidebarWidth"
+    )
     val connectedSummary = (connectionState as? UsbConnectionState.Connected)?.device
 
     Row(modifier = modifier.fillMaxHeight()) {
@@ -282,6 +295,26 @@ private fun SidebarDeviceItem(
     val p = driver.profile
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            active -> StudioColors.PanelVariant
+            hovered -> StudioColors.PanelHover
+            else -> Color.Transparent
+        },
+        animationSpec = tween(StudioMotion.MicroMs),
+        label = "sidebarItemBg"
+    )
+    val onlinePulseAlpha = if (isOnline) {
+        val inf = rememberInfiniteTransition(label = "sidebarOnlinePulse")
+        inf.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.4f,
+            animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Reverse),
+            label = "sidebarDotAlpha"
+        ).value
+    } else {
+        1f
+    }
 
     Surface(
         modifier = Modifier
@@ -290,11 +323,7 @@ private fun SidebarDeviceItem(
             .clip(RoundedCornerShape(10.dp))
             .hoverable(interaction)
             .clickable(onClick = onClick),
-        color = when {
-            active -> StudioColors.PanelVariant
-            hovered -> StudioColors.PanelHover
-            else -> Color.Transparent
-        },
+        color = bgColor,
         border = when {
             active -> BorderStroke(1.dp, StudioColors.Primary.copy(alpha = 0.65f))
             hovered -> BorderStroke(1.dp, StudioColors.Border)
@@ -319,6 +348,7 @@ private fun SidebarDeviceItem(
                         .align(Alignment.TopEnd)
                         .padding(end = 6.dp)
                         .size(7.dp)
+                        .graphicsLayer { alpha = onlinePulseAlpha }
                         .clip(CircleShape)
                         .background(
                             when {

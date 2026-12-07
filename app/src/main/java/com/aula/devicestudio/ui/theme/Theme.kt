@@ -1,5 +1,6 @@
 package com.aula.devicestudio.ui.theme
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -9,6 +10,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+
+object StudioMotion {
+    const val MicroMs = 120
+    const val StandardMs = 200
+    const val LayoutMs = 240
+    val EaseOutExpo = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+}
 
 object StudioColors {
     // Core desktop surfaces (Section 4 specification)
